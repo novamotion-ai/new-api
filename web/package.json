@@ -38,7 +38,7 @@
     "@lezer/highlight": "^1.2.3",
     "@lobehub/icons": "~5.22.0",
     "@tanstack/react-query": "^5.102.2",
-    "@tanstack/react-router": "^1.170.41",
+    "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.14.10",
     "@visactor/react-vchart": "^2.1.7",
