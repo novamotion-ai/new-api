@@ -57,7 +57,8 @@ function parseJsonArray(data: unknown): unknown[] {
 
 function parsePaymentMethods(
   data: unknown,
-  stripeMinTopup: number
+  stripeMinTopup: number,
+  paypalMinTopup?: number
 ): PaymentMethod[] {
   return parseJsonArray(data)
     .filter(
@@ -68,16 +69,26 @@ function parsePaymentMethods(
       const rawMinTopup = Number(item.min_topup)
       const normalizedMinTopup = Number.isFinite(rawMinTopup) ? rawMinTopup : 0
       const type = typeof item.type === 'string' ? item.type : ''
+      const provider =
+        typeof item.provider === 'string' ? item.provider : undefined
+
+      let minTopup = normalizedMinTopup
+      if (type === 'stripe' && normalizedMinTopup <= 0) {
+        minTopup = stripeMinTopup
+      } else if (
+        (type === 'paypal' || provider === 'paypal') &&
+        normalizedMinTopup <= 0
+      ) {
+        minTopup = paypalMinTopup || 25
+      }
 
       return {
         name: typeof item.name === 'string' ? item.name : '',
         type,
+        provider,
         color: typeof item.color === 'string' ? item.color : undefined,
         icon: typeof item.icon === 'string' ? item.icon : undefined,
-        min_topup:
-          type === 'stripe' && normalizedMinTopup <= 0
-            ? stripeMinTopup
-            : normalizedMinTopup,
+        min_topup: minTopup,
       }
     })
     .filter((item) => item.name && item.type && item.type !== 'waffo')
@@ -185,7 +196,8 @@ export function useTopupInfo() {
         ...response.data,
         pay_methods: parsePaymentMethods(
           response.data.pay_methods,
-          response.data.stripe_min_topup
+          response.data.stripe_min_topup,
+          response.data.paypal_min_topup
         ),
         amount_options: parseAmountOptions(response.data.amount_options),
         discount: parseDiscountMap(response.data.discount),

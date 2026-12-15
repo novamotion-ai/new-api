@@ -18,8 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
@@ -41,11 +43,13 @@ import {
   useCreemPayment,
   useWaffoPayment,
   useWaffoPancakePayment,
+  usePayPalPayment,
 } from './hooks'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
   dispatchSelectedPayment,
+  isPayPalPayment,
 } from './lib'
 import type {
   UserWalletData,
@@ -57,6 +61,11 @@ import type {
 
 interface WalletProps {
   initialShowHistory?: boolean
+  paypalReturn?: {
+    orderId?: string
+    tradeNo?: string
+  }
+  paypalCanceled?: boolean
 }
 
 export function Wallet(props: WalletProps) {
@@ -108,6 +117,12 @@ export function Wallet(props: WalletProps) {
   const { processing: waffoProcessing, processWaffoPayment } = useWaffoPayment()
   const { processing: pancakeProcessing, processWaffoPancakePayment } =
     useWaffoPancakePayment()
+  const {
+    processing: paypalProcessing,
+    capturing: paypalCapturing,
+    processPayPalPayment,
+    capturePayPalOrder,
+  } = usePayPalPayment()
 
   // Fetch and refresh user data
   const fetchUser = useCallback(async () => {
@@ -135,6 +150,41 @@ export function Wallet(props: WalletProps) {
       window.history.replaceState({}, '', window.location.pathname)
     }
   }, [props.initialShowHistory])
+
+  // Single-flight handler for PayPal hosted checkout return / cancel redirects
+  const paypalHandledKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (props.paypalReturn) {
+      const orderId = props.paypalReturn.orderId?.trim() || ''
+      const tradeNo = props.paypalReturn.tradeNo?.trim() || ''
+      const key = `return:${orderId}:${tradeNo}`
+      if ((!orderId && !tradeNo) || paypalHandledKeyRef.current === key) {
+        return
+      }
+      paypalHandledKeyRef.current = key
+      window.history.replaceState({}, '', window.location.pathname)
+      void (async () => {
+        await capturePayPalOrder(orderId, tradeNo)
+        await fetchUser()
+      })()
+      return
+    }
+
+    if (props.paypalCanceled) {
+      if (paypalHandledKeyRef.current === 'cancel') {
+        return
+      }
+      paypalHandledKeyRef.current = 'cancel'
+      window.history.replaceState({}, '', window.location.pathname)
+      toast.info(t('PayPal payment was canceled. No charge was made.'))
+    }
+  }, [
+    props.paypalReturn,
+    props.paypalCanceled,
+    capturePayPalOrder,
+    fetchUser,
+    t,
+  ])
 
   // Initialize topup amount when topup info is loaded
   const topupAmountInitializedRef = useRef(false)
@@ -176,9 +226,27 @@ export function Wallet(props: WalletProps) {
     setPaymentLoading(method.type)
 
     try {
-      // Validate minimum topup
-      const minTopup = getMinTopupAmount(topupInfo)
+      // Validate minimum topup (respecting per-method floor)
+      const minTopup = Math.max(
+        method.min_topup || 0,
+        getMinTopupAmount(topupInfo)
+      )
       if (topupAmount < minTopup) {
+        toast.error(
+          t('Minimum topup amount: {{amount}}', { amount: minTopup })
+        )
+        return
+      }
+      if (
+        isPayPalPayment(method.type, method) &&
+        topupInfo?.paypal_max_topup &&
+        topupAmount > topupInfo.paypal_max_topup
+      ) {
+        toast.error(
+          t('Maximum PayPal top-up amount is ${{amount}} USD', {
+            amount: topupInfo.paypal_max_topup,
+          })
+        )
         return
       }
 
@@ -202,6 +270,7 @@ export function Wallet(props: WalletProps) {
         regular: processPayment,
         waffo: processWaffoPayment,
         waffoPancake: processWaffoPancakePayment,
+        paypal: (amount) => processPayPalPayment(amount, paymentAmount),
       }
     )
 
@@ -288,6 +357,15 @@ export function Wallet(props: WalletProps) {
         <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
+            {paypalCapturing && (
+              <Alert>
+                <AlertDescription>
+                  {t(
+                    'Verifying your PayPal payment and updating your balance...'
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
             <WalletStatsCard user={user} loading={userLoading} />
 
             <div
@@ -360,9 +438,12 @@ export function Wallet(props: WalletProps) {
         paymentAmount={paymentAmount}
         paymentMethod={selectedPaymentMethod}
         calculating={calculating}
-        processing={processing || waffoProcessing || pancakeProcessing}
+        processing={
+          processing || waffoProcessing || pancakeProcessing || paypalProcessing
+        }
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        paypalCurrency={topupInfo?.paypal_currency}
       />
 
       <TransferDialog

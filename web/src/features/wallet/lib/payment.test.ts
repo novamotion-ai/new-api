@@ -21,18 +21,43 @@ import { describe, expect, test } from 'vitest'
 import { PAYMENT_TYPES } from '../constants'
 import {
   dispatchSelectedPayment,
+  isPayPalPayment,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
 } from './payment'
+import { isTrustedPayPalApproveUrl } from '../hooks/use-paypal-payment'
 
 describe('payment type classification', () => {
-  test('keeps Waffo and Waffo Pancake on their dedicated flows', () => {
+  test('keeps Waffo, Waffo Pancake, Stripe, and PayPal on their dedicated flows', () => {
     expect(isWaffoPayment(PAYMENT_TYPES.WAFFO)).toBe(true)
     expect(isWaffoPayment(PAYMENT_TYPES.WAFFO_PANCAKE)).toBe(false)
     expect(isWaffoPancakePayment(PAYMENT_TYPES.WAFFO_PANCAKE)).toBe(true)
     expect(isWaffoPancakePayment(PAYMENT_TYPES.WAFFO)).toBe(false)
     expect(isStripePayment(PAYMENT_TYPES.STRIPE)).toBe(true)
+    expect(isPayPalPayment(PAYMENT_TYPES.PAYPAL)).toBe(true)
+    expect(
+      isPayPalPayment('custom', { provider: 'paypal' })
+    ).toBe(true)
+    expect(isPayPalPayment(PAYMENT_TYPES.STRIPE)).toBe(false)
+  })
+
+  test('validates PayPal hosted checkout approve URL origins strictly', () => {
+    expect(
+      isTrustedPayPalApproveUrl('https://www.paypal.com/checkoutnow?token=ABC')
+    ).toBe(true)
+    expect(
+      isTrustedPayPalApproveUrl(
+        'https://www.sandbox.paypal.com/checkoutnow?token=ABC'
+      )
+    ).toBe(true)
+    expect(
+      isTrustedPayPalApproveUrl('http://www.paypal.com/checkoutnow?token=ABC')
+    ).toBe(false)
+    expect(
+      isTrustedPayPalApproveUrl('https://evil.paypal.com.attacker.test/pay')
+    ).toBe(false)
+    expect(isTrustedPayPalApproveUrl('javascript:alert(1)')).toBe(false)
   })
 })
 
@@ -81,5 +106,35 @@ describe('payment dispatch', () => {
 
     expect(success).toBe(false)
     expect(called).toBe(false)
+  })
+
+  test('dispatches PayPal methods exclusively to the PayPal processor', async () => {
+    const calls: string[] = []
+    const success = await dispatchSelectedPayment(
+      { name: 'PayPal', type: PAYMENT_TYPES.PAYPAL, provider: 'paypal' },
+      50,
+      null,
+      {
+        regular: async () => {
+          calls.push('regular')
+          return false
+        },
+        waffo: async () => {
+          calls.push('waffo')
+          return false
+        },
+        waffoPancake: async () => {
+          calls.push('pancake')
+          return false
+        },
+        paypal: async (amount) => {
+          calls.push(`paypal:${amount}`)
+          return true
+        },
+      }
+    )
+
+    expect(success).toBe(true)
+    expect(calls).toEqual(['paypal:50'])
   })
 })

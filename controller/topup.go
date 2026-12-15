@@ -27,10 +27,30 @@ import (
 func GetTopUpInfo(c *gin.Context) {
 	complianceConfirmed := operation_setting.IsPaymentComplianceConfirmed()
 
-	// 获取支付方式
-	payMethods := operation_setting.PayMethods
-	if !complianceConfirmed {
-		payMethods = []map[string]string{}
+	// Build a fresh slice so we never mutate shared operation_setting.PayMethods
+	payMethods := make([]map[string]string, 0, len(operation_setting.PayMethods)+4)
+	if complianceConfirmed && isEpayTopUpEnabled() {
+		for _, method := range operation_setting.PayMethods {
+			if method["type"] == model.PaymentMethodPayPal {
+				continue
+			}
+			copied := make(map[string]string, len(method))
+			maps.Copy(copied, method)
+			payMethods = append(payMethods, copied)
+		}
+	}
+
+	// Native PayPal Orders v2 gateway
+	enablePayPal := isPayPalTopUpEnabled()
+	ppCfg := setting.GetPayPalConfigSnapshot()
+	if enablePayPal {
+		payMethods = append(payMethods, map[string]string{
+			"name":      "PayPal",
+			"type":      model.PaymentMethodPayPal,
+			"provider":  model.PaymentProviderPayPal,
+			"color":     "#0070BA",
+			"min_topup": strconv.Itoa(ppCfg.MinTopUp),
+		})
 	}
 
 	// 如果启用了 Stripe 支付，添加到支付方法列表
@@ -104,6 +124,7 @@ func GetTopUpInfo(c *gin.Context) {
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
 		"enable_waffo_pancake_topup":       enableWaffoPancake,
+		"enable_paypal_topup":              enablePayPal,
 		"enable_redemption":                complianceConfirmed,
 		"payment_compliance_confirmed":     complianceConfirmed,
 		"payment_compliance_terms_version": operation_setting.CurrentComplianceTermsVersion,
@@ -119,6 +140,9 @@ func GetTopUpInfo(c *gin.Context) {
 		"stripe_min_topup":        setting.StripeMinTopUp,
 		"waffo_min_topup":         setting.WaffoMinTopUp,
 		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
+		"paypal_min_topup":        ppCfg.MinTopUp,
+		"paypal_max_topup":        setting.PayPalMaxTopUpUSD,
+		"paypal_currency":         ppCfg.Currency,
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
@@ -614,6 +638,16 @@ func AdminCompleteTopUp(c *gin.Context) {
 	var req AdminCompleteTopupRequest
 	if err := c.ShouldBindJSON(&req); err != nil || req.TradeNo == "" {
 		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+
+	// P0-1: PayPal rows must reconcile authoritatively against PayPal rather than blind manual credit.
+	if existingTopUp := model.GetTopUpByTradeNo(req.TradeNo); existingTopUp != nil && existingTopUp.PaymentProvider == model.PaymentProviderPayPal {
+		if err := ReconcilePayPalTopUp(c.Request.Context(), req.TradeNo, c.ClientIP()); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		common.ApiSuccess(c, nil)
 		return
 	}
 

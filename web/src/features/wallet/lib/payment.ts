@@ -111,10 +111,23 @@ export function isWaffoPancakePayment(paymentType: string): boolean {
   return paymentType === PAYMENT_TYPES.WAFFO_PANCAKE
 }
 
+/**
+ * Check if payment method is native PayPal Orders v2
+ */
+export function isPayPalPayment(
+  paymentType: string | undefined,
+  method?: Pick<PaymentMethod, 'provider'>
+): boolean {
+  return (
+    paymentType === PAYMENT_TYPES.PAYPAL || method?.provider === 'paypal'
+  )
+}
+
 export interface PaymentProcessors {
   regular: (topupAmount: number, paymentType: string) => Promise<boolean>
   waffo: (topupAmount: number, payMethodIndex: number) => Promise<boolean>
   waffoPancake: (topupAmount: number) => Promise<boolean>
+  paypal?: (topupAmount: number) => Promise<boolean>
 }
 
 export async function dispatchSelectedPayment(
@@ -123,6 +136,13 @@ export async function dispatchSelectedPayment(
   waffoMethodIndex: number | null,
   processors: PaymentProcessors
 ): Promise<boolean> {
+  if (isPayPalPayment(paymentMethod.type, paymentMethod)) {
+    if (!processors.paypal) {
+      return false
+    }
+    return processors.paypal(topupAmount)
+  }
+
   if (isWaffoPayment(paymentMethod.type)) {
     if (waffoMethodIndex === null) {
       return false
@@ -154,6 +174,10 @@ export function getDefaultPaymentType(topupInfo: TopupInfo | null): string {
     return PAYMENT_TYPES.STRIPE
   }
 
+  if (topupInfo.enable_paypal_topup) {
+    return PAYMENT_TYPES.PAYPAL
+  }
+
   if (topupInfo.enable_waffo_topup) {
     return PAYMENT_TYPES.WAFFO
   }
@@ -179,6 +203,10 @@ export function getMinTopupAmount(topupInfo: TopupInfo | null): number {
 
   if (topupInfo.enable_stripe_topup) {
     return topupInfo.stripe_min_topup
+  }
+
+  if (topupInfo.enable_paypal_topup) {
+    return topupInfo.paypal_min_topup || 25
   }
 
   if (topupInfo.enable_waffo_topup) {

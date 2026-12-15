@@ -39,6 +39,36 @@ export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
   url?: string
 }
 export type StripePaymentResponse = ApiResponse<{ pay_link: string }>
+export type PayPalPaymentResponse = ApiResponse<
+  | {
+      order_id?: string
+      approve_url?: string
+      trade_no?: string
+      amount_usd?: string
+      currency?: string
+    }
+  | string
+>
+export type PayPalCaptureResponse = ApiResponse<
+  | {
+      status?: string
+      trade_no?: string
+      amount_usd?: string
+      currency?: string
+    }
+  | string
+>
+export type PayPalOrderStatusResponse = ApiResponse<
+  | {
+      trade_no?: string
+      order_id?: string
+      status?: string
+      credited?: boolean
+      amount_usd?: string
+      currency?: string
+    }
+  | string
+>
 export type AffiliateCodeResponse = ApiResponse<string>
 export type AffiliateTransferResponse = ApiResponse
 export type CreemPaymentResponse = ApiResponse<{ checkout_url: string }>
@@ -98,6 +128,8 @@ export interface PaymentMethod {
   color?: string
   /** Minimum topup amount for this payment method */
   min_topup?: number
+  /** Optional provider discriminator (e.g. 'paypal') */
+  provider?: string
   /** Optional react-icons component name or safe icon URL */
   icon?: string
 }
@@ -150,6 +182,14 @@ export interface TopupInfo {
   enable_waffo_pancake_topup?: boolean
   /** Minimum topup amount for Waffo Pancake */
   waffo_pancake_min_topup?: number
+  /** Whether PayPal topup is enabled */
+  enable_paypal_topup?: boolean
+  /** Minimum topup amount for PayPal (USD) */
+  paypal_min_topup?: number
+  /** Maximum topup amount for PayPal (USD) */
+  paypal_max_topup?: number
+  /** Settlement currency for PayPal (USD) */
+  paypal_currency?: string
   /** Whether redemption code usage is enabled */
   enable_redemption?: boolean
   /** Whether compliance confirmation has been completed */
@@ -202,6 +242,30 @@ export interface WaffoPaymentRequest {
 export interface WaffoPancakePaymentRequest {
   /** Topup amount */
   amount: number
+}
+
+/**
+ * PayPal hosted order creation request parameters
+ */
+export interface PayPalPaymentRequest {
+  /** Topup face amount in whole USD */
+  amount: number
+  /** Client-generated attempt idempotency key */
+  attempt_key?: string
+  /** Expected total USD cents shown in confirmation modal */
+  expected_cents?: number
+  /** Expected total USD string shown in confirmation modal */
+  expected_amount?: string
+}
+
+/**
+ * PayPal capture request parameters
+ */
+export interface PayPalCaptureRequest {
+  /** PayPal Order ID returned as ?token=... */
+  order_id?: string
+  /** Local trade_no returned as ?trade_no=... */
+  trade_no?: string
 }
 
 /**

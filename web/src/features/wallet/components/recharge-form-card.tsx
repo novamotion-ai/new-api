@@ -39,9 +39,12 @@ import { cn } from '@/lib/utils'
 
 import {
   formatCurrency,
+  formatPayPalUSD,
   getDiscountLabel,
   getPaymentIcon,
   getMinTopupAmount,
+  getDefaultPaymentType,
+  isPayPalPayment,
   calculatePresetPricing,
 } from '../lib'
 import type {
@@ -133,8 +136,10 @@ export function RechargeFormCard({
   const hasConfigurableTopup =
     topupInfo?.enable_online_topup ||
     topupInfo?.enable_stripe_topup ||
+    topupInfo?.enable_paypal_topup ||
     enableWaffoTopup ||
     enableWaffoPancakeTopup
+  const isPayPalDefault = isPayPalPayment(getDefaultPaymentType(topupInfo))
   const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
   const hasStandardPaymentMethods =
     Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
@@ -316,7 +321,12 @@ export function RechargeFormCard({
                       <Skeleton className='h-5 w-16' />
                     ) : (
                       <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
+                        {isPayPalDefault
+                          ? formatPayPalUSD(
+                              paymentAmount,
+                              topupInfo?.paypal_currency
+                            )
+                          : formatCurrency(paymentAmount)}
                       </span>
                     )}
                   </div>

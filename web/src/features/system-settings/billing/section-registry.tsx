@@ -181,6 +181,19 @@ const BILLING_SECTIONS = [
           WaffoPancakePrivateKey: settings.WaffoPancakePrivateKey ?? '',
           WaffoPancakeReturnURL: settings.WaffoPancakeReturnURL ?? '',
         }}
+        paypalDefaultValues={{
+          PayPalEnabled: settings.PayPalEnabled ?? false,
+          PayPalSandbox: settings.PayPalSandbox ?? false,
+          PayPalClientId: settings.PayPalClientId ?? '',
+          PayPalClientSecret: settings.PayPalClientSecret ?? '',
+          PayPalWebhookId: settings.PayPalWebhookId ?? '',
+          PayPalMerchantId: settings.PayPalMerchantId ?? '',
+          PayPalCurrency: settings.PayPalCurrency ?? 'USD',
+          PayPalUnitPrice: settings.PayPalUnitPrice ?? 1,
+          PayPalMinTopUp: settings.PayPalMinTopUp ?? 25,
+          PayPalBrandName: settings.PayPalBrandName ?? '',
+          PayPalReturnUrl: settings.PayPalReturnUrl ?? '',
+        }}
         waffoPancakeProvisionedStoreID={settings.WaffoPancakeStoreID ?? ''}
         waffoPancakeProvisionedProductID={settings.WaffoPancakeProductID ?? ''}
         complianceDefaults={{

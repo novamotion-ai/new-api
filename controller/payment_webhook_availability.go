@@ -113,3 +113,36 @@ func isEpayWebhookConfigured() bool {
 func isEpayWebhookEnabled() bool {
 	return isEpayTopUpEnabled()
 }
+
+// isPayPalWebhookConfigured reports whether PayPal API credentials + webhook ID are present
+// so existing orders, returns, webhooks, and refunds can always be verified and reconciled
+// even if new sales are paused via PayPalEnabled=false (Codex P1-3).
+func isPayPalWebhookConfigured() bool {
+	cfg := setting.GetPayPalConfigSnapshot()
+	return cfg.ClientId != "" && cfg.ClientSecret != "" && cfg.WebhookId != ""
+}
+
+func isPayPalWebhookOperational() bool {
+	return isPayPalWebhookConfigured()
+}
+
+func isPayPalWebhookEnabled() bool {
+	return isPayPalWebhookOperational()
+}
+
+func isPayPalTopUpEnabled() bool {
+	if !isPaymentComplianceConfirmed() {
+		return false
+	}
+	cfg := setting.GetPayPalConfigSnapshot()
+	if !cfg.Enabled {
+		return false
+	}
+	if !isPayPalWebhookConfigured() {
+		return false
+	}
+	if !cfg.Sandbox && cfg.MerchantId == "" {
+		return false
+	}
+	return true
+}

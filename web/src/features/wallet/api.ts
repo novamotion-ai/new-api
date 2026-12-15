@@ -39,6 +39,11 @@ import type {
   WaffoPaymentResponse,
   WaffoPancakePaymentRequest,
   WaffoPancakePaymentResponse,
+  PayPalPaymentRequest,
+  PayPalPaymentResponse,
+  PayPalCaptureRequest,
+  PayPalCaptureResponse,
+  PayPalOrderStatusResponse,
 } from './types'
 
 // ============================================================================
@@ -178,6 +183,57 @@ export async function requestWaffoPancakePayment(
   const res = await api.post('/api/user/waffo-pancake/pay', request, {
     skipBusinessError: true,
   } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Calculate payment amount for PayPal payment (USD)
+ */
+export async function calculatePayPalAmount(
+  request: AmountRequest
+): Promise<AmountResponse> {
+  const res = await api.post('/api/user/paypal/amount', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Create a PayPal hosted checkout order
+ */
+export async function requestPayPalPayment(
+  request: PayPalPaymentRequest
+): Promise<PayPalPaymentResponse> {
+  const res = await api.post('/api/user/paypal/pay', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Capture an approved PayPal checkout order after redirect return
+ */
+export async function capturePayPalPayment(
+  request: PayPalCaptureRequest
+): Promise<PayPalCaptureResponse> {
+  const res = await api.post('/api/user/paypal/capture', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Poll authoritative local PayPal order status by trade_no
+ */
+export async function getPayPalOrderStatus(
+  tradeNo: string
+): Promise<PayPalOrderStatusResponse> {
+  const res = await api.get(
+    `/api/user/paypal/status/${encodeURIComponent(tradeNo)}`,
+    {
+      skipBusinessError: true,
+    } as Record<string, unknown>
+  )
   return res.data
 }
 

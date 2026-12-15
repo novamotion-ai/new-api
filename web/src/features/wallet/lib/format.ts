@@ -64,6 +64,23 @@ export function formatCurrency(amount: number | string): string {
 }
 
 /**
+ * Format an explicit USD settlement total for PayPal checkout confirmation.
+ */
+export function formatPayPalUSD(
+  amount: number | string,
+  currency: string = 'USD'
+): string {
+  const numeric =
+    typeof amount === 'number' ? amount : Number.parseFloat(String(amount))
+  if (!Number.isFinite(numeric)) return '-'
+  const normalizedCurrency = currency.trim().toUpperCase() || 'USD'
+  if (normalizedCurrency === 'USD') {
+    return `$${numeric.toFixed(2)} USD`
+  }
+  return `${numeric.toFixed(2)} ${normalizedCurrency}`
+}
+
+/**
  * Get discount label for display (e.g., "20% OFF")
  */
 export function getDiscountLabel(discount: number, t: TFunction): string {

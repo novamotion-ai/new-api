@@ -90,6 +90,12 @@ import {
   WaffoSettingsSection,
   type WaffoSettingsValues,
 } from './waffo-settings-section'
+import { savePayPalConfig } from './paypal-api'
+import {
+  DEFAULT_PAYPAL_SETTINGS,
+  PayPalSettingsSection,
+  type PayPalSettingsValues,
+} from './paypal-settings-section'
 
 function isHttpOriginUrl(value: string) {
   const trimmed = value.trim()
@@ -190,13 +196,26 @@ const paymentSchema = z.object({
   WaffoPancakeMerchantID: z.string(),
   WaffoPancakePrivateKey: z.string(),
   WaffoPancakeReturnURL: z.string(),
+  PayPalEnabled: z.boolean(),
+  PayPalSandbox: z.boolean(),
+  PayPalClientId: z.string(),
+  PayPalClientSecret: z.string(),
+  PayPalWebhookId: z.string(),
+  PayPalMerchantId: z.string(),
+  PayPalCurrency: z.string(),
+  PayPalUnitPrice: z.coerce.number().min(0.01),
+  PayPalMinTopUp: z.coerce.number().min(1),
+  PayPalBrandName: z.string(),
+  PayPalReturnUrl: z.string(),
 })
 
 type PaymentFormValues = z.infer<typeof paymentSchema>
 type WaffoFormFieldValues = Omit<WaffoSettingsValues, 'WaffoPayMethods'>
 type PaymentBaseFormValues = Omit<
   PaymentFormValues,
-  keyof WaffoFormFieldValues | keyof WaffoPancakeSettingsValues
+  | keyof WaffoFormFieldValues
+  | keyof WaffoPancakeSettingsValues
+  | keyof PayPalSettingsValues
 >
 
 const CURRENT_COMPLIANCE_TERMS_VERSION = 'v1'
@@ -213,6 +232,7 @@ type PaymentSettingsSectionProps = {
   defaultValues: PaymentBaseFormValues
   waffoDefaultValues: WaffoSettingsValues
   waffoPancakeDefaultValues: WaffoPancakeSettingsValues
+  paypalDefaultValues?: PayPalSettingsValues
   waffoPancakeProvisionedStoreID?: string
   waffoPancakeProvisionedProductID?: string
   complianceDefaults: PaymentComplianceDefaults
@@ -231,6 +251,7 @@ export function PaymentSettingsSection({
   defaultValues,
   waffoDefaultValues,
   waffoPancakeDefaultValues,
+  paypalDefaultValues = DEFAULT_PAYPAL_SETTINGS,
   waffoPancakeProvisionedStoreID,
   waffoPancakeProvisionedProductID,
   complianceDefaults,
@@ -243,8 +264,14 @@ export function PaymentSettingsSection({
       ...defaultValues,
       ...waffoDefaultValues,
       ...waffoPancakeDefaultValues,
+      ...paypalDefaultValues,
     }),
-    [defaultValues, waffoDefaultValues, waffoPancakeDefaultValues]
+    [
+      defaultValues,
+      waffoDefaultValues,
+      waffoPancakeDefaultValues,
+      paypalDefaultValues,
+    ]
   )
   const initialRef = React.useRef(initialFormValues)
   const defaultsSignature = React.useMemo(
@@ -418,6 +445,19 @@ export function PaymentSettingsSection({
     [setPaymentValue]
   )
 
+  const setPayPalValue = React.useCallback(
+    <K extends keyof PayPalSettingsValues>(
+      key: K,
+      value: PayPalSettingsValues[K]
+    ) => {
+      setPaymentValue(
+        key as keyof PaymentFormValues,
+        value as PaymentFormValues[keyof PaymentFormValues]
+      )
+    },
+    [setPaymentValue]
+  )
+
   React.useEffect(() => {
     const parsedDefaults = JSON.parse(defaultsSignature) as PaymentFormValues
     initialRef.current = parsedDefaults
@@ -474,6 +514,17 @@ export function PaymentSettingsSection({
       WaffoPancakeReturnURL: removeTrailingSlash(
         values.WaffoPancakeReturnURL.trim()
       ),
+      PayPalEnabled: values.PayPalEnabled,
+      PayPalSandbox: values.PayPalSandbox,
+      PayPalClientId: values.PayPalClientId.trim(),
+      PayPalClientSecret: values.PayPalClientSecret.trim(),
+      PayPalWebhookId: values.PayPalWebhookId.trim(),
+      PayPalMerchantId: values.PayPalMerchantId.trim(),
+      PayPalCurrency: values.PayPalCurrency.trim() || 'USD',
+      PayPalUnitPrice: values.PayPalUnitPrice,
+      PayPalMinTopUp: Math.floor(values.PayPalMinTopUp),
+      PayPalBrandName: values.PayPalBrandName.trim(),
+      PayPalReturnUrl: removeTrailingSlash(values.PayPalReturnUrl.trim()),
     }
 
     const initial = {
@@ -523,6 +574,19 @@ export function PaymentSettingsSection({
       WaffoPancakePrivateKey: initialRef.current.WaffoPancakePrivateKey.trim(),
       WaffoPancakeReturnURL: removeTrailingSlash(
         initialRef.current.WaffoPancakeReturnURL.trim()
+      ),
+      PayPalEnabled: initialRef.current.PayPalEnabled,
+      PayPalSandbox: initialRef.current.PayPalSandbox,
+      PayPalClientId: initialRef.current.PayPalClientId.trim(),
+      PayPalClientSecret: initialRef.current.PayPalClientSecret.trim(),
+      PayPalWebhookId: initialRef.current.PayPalWebhookId.trim(),
+      PayPalMerchantId: initialRef.current.PayPalMerchantId.trim(),
+      PayPalCurrency: initialRef.current.PayPalCurrency.trim() || 'USD',
+      PayPalUnitPrice: initialRef.current.PayPalUnitPrice,
+      PayPalMinTopUp: Math.floor(initialRef.current.PayPalMinTopUp),
+      PayPalBrandName: initialRef.current.PayPalBrandName.trim(),
+      PayPalReturnUrl: removeTrailingSlash(
+        initialRef.current.PayPalReturnUrl.trim()
       ),
     }
 
@@ -753,13 +817,71 @@ export function PaymentSettingsSection({
       waffoPancakeSelection.storeID !== waffoPancakeSavedBinding.storeID ||
       waffoPancakeSelection.productID !== waffoPancakeSavedBinding.productID
 
-    if (updates.length === 0 && !hasWaffoPancakeChanges) {
+    const hasPayPalChanges =
+      sanitized.PayPalEnabled !== initial.PayPalEnabled ||
+      sanitized.PayPalSandbox !== initial.PayPalSandbox ||
+      sanitized.PayPalClientId !== initial.PayPalClientId ||
+      sanitized.PayPalClientSecret.length > 0 ||
+      sanitized.PayPalWebhookId !== initial.PayPalWebhookId ||
+      sanitized.PayPalMerchantId !== initial.PayPalMerchantId ||
+      sanitized.PayPalCurrency !== initial.PayPalCurrency ||
+      sanitized.PayPalUnitPrice !== initial.PayPalUnitPrice ||
+      sanitized.PayPalMinTopUp !== initial.PayPalMinTopUp ||
+      sanitized.PayPalBrandName !== initial.PayPalBrandName ||
+      sanitized.PayPalReturnUrl !== initial.PayPalReturnUrl
+
+    if (
+      updates.length === 0 &&
+      !hasWaffoPancakeChanges &&
+      !hasPayPalChanges
+    ) {
       toast.info(t('No changes to save'))
       return
     }
 
     for (const update of updates) {
       await updateOption.mutateAsync(update)
+    }
+
+    if (hasPayPalChanges) {
+      try {
+        const body = await savePayPalConfig({
+          enabled: sanitized.PayPalEnabled,
+          sandbox: sanitized.PayPalSandbox,
+          client_id: sanitized.PayPalClientId,
+          client_secret: sanitized.PayPalClientSecret,
+          webhook_id: sanitized.PayPalWebhookId,
+          merchant_id: sanitized.PayPalMerchantId,
+          currency: sanitized.PayPalCurrency,
+          unit_price: sanitized.PayPalUnitPrice,
+          min_topup: sanitized.PayPalMinTopUp,
+          brand_name: sanitized.PayPalBrandName,
+          return_url: sanitized.PayPalReturnUrl,
+        })
+        if (body?.message === 'success') {
+          setPayPalValue('PayPalClientSecret', '')
+          queryClient.invalidateQueries({ queryKey: ['system-options'] })
+          toast.success(t('PayPal settings saved'))
+        } else {
+          const reason =
+            getPaymentErrorTranslation(body) ??
+            (typeof body?.data === 'string' ? body.data : undefined)
+          handleServerError(body, undefined, {
+            title: reason
+              ? `${t('PayPal save failed')}: ${reason}`
+              : t('PayPal save failed'),
+          })
+          return
+        }
+      } catch (error) {
+        handleServerError(
+          error,
+          `${t('PayPal save failed')}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+        return
+      }
     }
 
     if (!hasWaffoPancakeChanges) {
@@ -843,6 +965,19 @@ export function PaymentSettingsSection({
     WaffoPancakePrivateKey: currentFormValues.WaffoPancakePrivateKey,
     WaffoPancakeReturnURL: currentFormValues.WaffoPancakeReturnURL,
   }
+  const paypalValues: PayPalSettingsValues = {
+    PayPalEnabled: currentFormValues.PayPalEnabled,
+    PayPalSandbox: currentFormValues.PayPalSandbox,
+    PayPalClientId: currentFormValues.PayPalClientId,
+    PayPalClientSecret: currentFormValues.PayPalClientSecret,
+    PayPalWebhookId: currentFormValues.PayPalWebhookId,
+    PayPalMerchantId: currentFormValues.PayPalMerchantId,
+    PayPalCurrency: currentFormValues.PayPalCurrency,
+    PayPalUnitPrice: currentFormValues.PayPalUnitPrice,
+    PayPalMinTopUp: currentFormValues.PayPalMinTopUp,
+    PayPalBrandName: currentFormValues.PayPalBrandName,
+    PayPalReturnUrl: currentFormValues.PayPalReturnUrl,
+  }
 
   return (
     <SettingsSection title={t('Payment Gateway')}>
@@ -925,10 +1060,11 @@ export function PaymentSettingsSection({
           />
           <Tabs defaultValue='general' className='min-w-0'>
             <div className='overflow-x-auto pb-1'>
-              <TabsList className='grid min-w-[44rem] grid-cols-6'>
+              <TabsList className='grid min-w-[50rem] grid-cols-7'>
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
+                <TabsTrigger value='paypal'>PayPal</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
                 <TabsTrigger value='waffo-pancake'>Waffo Pancake</TabsTrigger>
                 <TabsTrigger value='waffo'>Waffo</TabsTrigger>
@@ -1759,6 +1895,13 @@ export function PaymentSettingsSection({
                 onValueChange={setWaffoValue}
                 payMethods={waffoPayMethods}
                 onPayMethodsChange={setWaffoPayMethods}
+              />
+            </TabsContent>
+
+            <TabsContent value='paypal' className={paymentTabContentClassName}>
+              <PayPalSettingsSection
+                values={paypalValues}
+                onValueChange={setPayPalValue}
               />
             </TabsContent>
           </Tabs>

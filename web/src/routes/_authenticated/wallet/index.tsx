@@ -21,8 +21,18 @@ import { z } from 'zod'
 
 import { Wallet } from '@/features/wallet'
 
+const optionalQueryScalar = z
+  .union([z.string(), z.number(), z.boolean()])
+  .optional()
+  .transform((val) => (val === undefined ? undefined : String(val)))
+
 const walletSearchSchema = z.object({
   show_history: z.boolean().optional(),
+  paypal_return: optionalQueryScalar,
+  paypal_cancel: optionalQueryScalar,
+  token: optionalQueryScalar,
+  trade_no: optionalQueryScalar,
+  PayerID: optionalQueryScalar,
 })
 
 export const Route = createFileRoute('/_authenticated/wallet/')({
@@ -31,6 +41,17 @@ export const Route = createFileRoute('/_authenticated/wallet/')({
 })
 
 function RouteComponent() {
-  const { show_history } = Route.useSearch()
-  return <Wallet initialShowHistory={show_history} />
+  const { show_history, paypal_return, paypal_cancel, token, trade_no } =
+    Route.useSearch()
+  return (
+    <Wallet
+      initialShowHistory={show_history}
+      paypalReturn={
+        paypal_return === '1' || paypal_return === 'true'
+          ? { orderId: token, tradeNo: trade_no }
+          : undefined
+      }
+      paypalCanceled={paypal_cancel === '1' || paypal_cancel === 'true'}
+    />
+  )
 }

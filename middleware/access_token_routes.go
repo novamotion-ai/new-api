@@ -93,6 +93,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/waffo/pay":                     accessTokenScopeRule("wallet:write"),
 	"POST /api/user/waffo-pancake/amount":          accessTokenScopeRule("wallet:read"),
 	"POST /api/user/waffo-pancake/pay":             accessTokenScopeRule("wallet:write"),
+	"POST /api/user/paypal/amount":                 accessTokenScopeRule("wallet:read"),
+	"POST /api/user/paypal/pay":                    accessTokenScopeRule("wallet:write"),
+	"POST /api/user/paypal/capture":                accessTokenScopeRule("wallet:write"),
+	"GET /api/user/paypal/status/:trade_no":        accessTokenScopeRule("wallet:read"),
 	"POST /api/user/aff_transfer":                  accessTokenScopeRule("wallet:write"),
 	"PUT /api/user/setting":                        accessTokenScopeRule("profile:write"),
 	"GET /api/user/2fa/status":                     accessTokenScopeRule("account_security:read"),
@@ -163,6 +167,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/option/waffo-pancake/save":                        accessTokenScopeRule("option:write"),
 	"POST /api/option/waffo-pancake/subscription-product":        accessTokenScopeRule("option:write"),
 	"GET /api/option/waffo-pancake/subscription-product-options": accessTokenScopeRule("option:read"),
+	"POST /api/option/paypal/save":                               accessTokenScopeRule("option:write"),
 
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),

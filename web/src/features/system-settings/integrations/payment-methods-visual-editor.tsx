@@ -45,6 +45,7 @@ type PaymentMethodsVisualEditorProps = {
 
 const PAYMENT_TYPE_ICON_NAMES: Record<string, string> = {
   alipay: 'SiAlipay',
+  paypal: 'SiPaypal',
   stripe: 'SiStripe',
   waffo_pancake: 'LuCreditCard',
   wxpay: 'SiWechat',
@@ -87,6 +88,15 @@ export function PaymentMethodsVisualEditor({
         min_topup: '10',
         name: 'Stripe',
         type: 'stripe',
+      },
+    },
+    {
+      name: 'PayPal',
+      template: {
+        icon: getDefaultIconName('paypal'),
+        min_topup: '25',
+        name: 'PayPal',
+        type: 'paypal',
       },
     },
     {

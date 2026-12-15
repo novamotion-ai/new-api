@@ -98,6 +98,8 @@ func GetStatus(c *gin.Context) {
 		"usd_exchange_rate": operation_setting.USDExchangeRate,
 		"price":             operation_setting.Price,
 		"stripe_unit_price": setting.StripeUnitPrice,
+		"paypal_unit_price": setting.GetPayPalConfigSnapshot().UnitPrice,
+		"paypal_currency":   setting.GetPayPalConfigSnapshot().Currency,
 
 		// 面板启用开关
 		"api_info_enabled":      cs.ApiInfoEnabled,

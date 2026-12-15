@@ -30,6 +30,7 @@ const (
 	PaymentMethodCreem        = "creem"
 	PaymentMethodWaffo        = "waffo"
 	PaymentMethodWaffoPancake = "waffo_pancake"
+	PaymentMethodPayPal       = "paypal"
 	PaymentMethodBalance      = "balance"
 )
 
@@ -39,6 +40,7 @@ const (
 	PaymentProviderCreem        = "creem"
 	PaymentProviderWaffo        = "waffo"
 	PaymentProviderWaffoPancake = "waffo_pancake"
+	PaymentProviderPayPal       = "paypal"
 	PaymentProviderBalance      = "balance"
 )
 
@@ -472,6 +474,11 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		// 幂等处理：已成功直接返回
 		if topUp.Status == common.TopUpStatusSuccess {
 			return nil
+		}
+
+		// P0-1: Never allow blind manual crediting of PayPal rows without authoritative PayPal capture verification.
+		if topUp.PaymentProvider == PaymentProviderPayPal {
+			return ErrPayPalManualCreditDenied
 		}
 
 		if topUp.Status != common.TopUpStatusPending {

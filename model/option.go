@@ -128,6 +128,17 @@ func InitOptionMap() {
 	common.OptionMap["WaffoPancakeMinTopUp"] = strconv.Itoa(setting.WaffoPancakeMinTopUp)
 	common.OptionMap["WaffoPancakeStoreID"] = setting.WaffoPancakeStoreID
 	common.OptionMap["WaffoPancakeProductID"] = setting.WaffoPancakeProductID
+	common.OptionMap["PayPalEnabled"] = strconv.FormatBool(setting.PayPalEnabled)
+	common.OptionMap["PayPalSandbox"] = strconv.FormatBool(setting.PayPalSandbox)
+	common.OptionMap["PayPalClientId"] = setting.PayPalClientId
+	common.OptionMap["PayPalClientSecret"] = setting.PayPalClientSecret
+	common.OptionMap["PayPalWebhookId"] = setting.PayPalWebhookId
+	common.OptionMap["PayPalMerchantId"] = setting.PayPalMerchantId
+	common.OptionMap["PayPalCurrency"] = setting.PayPalCurrency
+	common.OptionMap["PayPalUnitPrice"] = strconv.FormatFloat(setting.PayPalUnitPrice, 'f', -1, 64)
+	common.OptionMap["PayPalMinTopUp"] = strconv.Itoa(setting.PayPalMinTopUp)
+	common.OptionMap["PayPalBrandName"] = setting.PayPalBrandName
+	common.OptionMap["PayPalReturnUrl"] = setting.PayPalReturnUrl
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
@@ -285,6 +296,9 @@ func validateOptionValue(key string, value string) error {
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
 	}
+	if setting.IsPayPalOptionKey(key) {
+		return setting.ValidatePayPalOption(key, value)
+	}
 	return nil
 }
 
@@ -333,8 +347,18 @@ func UpdateOptionsBulk(values map[string]string) error {
 			return err
 		}
 	}
+	payPalOverrides := map[string]string{}
 	for key, value := range values {
+		if setting.IsPayPalOptionKey(key) {
+			payPalOverrides[key] = value
+			continue
+		}
 		if err := validateOptionValue(key, value); err != nil {
+			return err
+		}
+	}
+	if len(payPalOverrides) > 0 {
+		if err := setting.ValidatePayPalOptionSet(payPalOverrides); err != nil {
 			return err
 		}
 	}
@@ -613,6 +637,10 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoPancakeUnitPrice, _ = strconv.ParseFloat(value, 64)
 	case "WaffoPancakeMinTopUp":
 		setting.WaffoPancakeMinTopUp, _ = strconv.Atoi(value)
+	case "PayPalEnabled", "PayPalSandbox", "PayPalClientId", "PayPalClientSecret",
+		"PayPalWebhookId", "PayPalMerchantId", "PayPalCurrency", "PayPalUnitPrice",
+		"PayPalMinTopUp", "PayPalBrandName", "PayPalReturnUrl":
+		setting.ApplyPayPalOption(key, value)
 	case "TopupGroupRatio":
 		err = common.UpdateTopupGroupRatioByJSONString(value)
 	case "GitHubClientId":
