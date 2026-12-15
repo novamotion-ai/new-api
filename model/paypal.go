@@ -23,10 +23,12 @@ import (
 const (
 	PayPalOrderStatusCreating         = "creating"
 	PayPalOrderStatusPending          = "pending"
+	PayPalOrderStatusCapturing        = "capturing"
 	PayPalOrderStatusProcessing       = "processing"
 	PayPalOrderStatusCredited         = "credited"
 	PayPalOrderStatusFundedUncredited = "funded_uncredited"
 	PayPalOrderStatusFailed           = "failed"
+	PayPalOrderStatusBlocked          = "blocked"
 	PayPalOrderStatusCanceled         = "canceled"
 	PayPalOrderStatusReview           = "review"
 )
@@ -65,7 +67,12 @@ type PayPalOrder struct {
 	UnrecoveredQuota  int     `json:"unrecovered_quota" gorm:"not null;default:0"`
 	DisputeId         string  `json:"dispute_id,omitempty" gorm:"type:varchar(64);not null;default:''"`
 	DisputeStatus     string  `json:"dispute_status,omitempty" gorm:"type:varchar(32);not null;default:''"`
+	PayerId           string  `json:"payer_id,omitempty" gorm:"type:varchar(64);index;not null;default:''"`
 	PayerEmail        string  `json:"payer_email,omitempty" gorm:"type:varchar(128);not null;default:''"`
+	PayerCountry      string  `json:"payer_country,omitempty" gorm:"type:varchar(8);not null;default:''"`
+	PayerStatus       string  `json:"payer_status,omitempty" gorm:"type:varchar(32);not null;default:''"`
+	ClientIp          string  `json:"client_ip,omitempty" gorm:"type:varchar(64);index;not null;default:''"`
+	RiskReason        string  `json:"risk_reason,omitempty" gorm:"type:varchar(255);not null;default:''"`
 	Credited          bool    `json:"credited" gorm:"index;not null;default:false"`
 	Status            string  `json:"status" gorm:"type:varchar(32);index;not null;default:'creating'"`
 	LastError         string  `json:"last_error,omitempty" gorm:"type:varchar(255);not null;default:''"`
@@ -328,8 +335,12 @@ func GetPayPalOrderByCaptureId(env, captureId string) (*PayPalOrder, error) {
 }
 
 // SettlePayPalOrder atomically verifies local binding + exact cents + promised quota and grants wallet balance at most once.
-// If the capture is verified but crediting the wallet fails (e.g., wallet ceiling), the capture is durably recorded as funded_uncredited.
 func SettlePayPalOrder(tradeNo, env, merchantId, paypalOrderId, captureId, payerEmail, callerIp string, capturedCents int64) (alreadyDone bool, creditedQuota int, err error) {
+	return SettlePayPalOrderWithProfile(tradeNo, env, merchantId, paypalOrderId, captureId, "", payerEmail, "", "", callerIp, capturedCents)
+}
+
+// SettlePayPalOrderWithProfile atomically settles the order and persists normalized payer risk metadata in the same transaction.
+func SettlePayPalOrderWithProfile(tradeNo, env, merchantId, paypalOrderId, captureId, payerId, payerEmail, payerCountry, payerStatus, callerIp string, capturedCents int64) (alreadyDone bool, creditedQuota int, err error) {
 	if tradeNo == "" || paypalOrderId == "" || captureId == "" {
 		return false, 0, errors.New("missing settlement identifiers")
 	}
@@ -411,8 +422,17 @@ func SettlePayPalOrder(tradeNo, env, merchantId, paypalOrderId, captureId, payer
 		cid := captureId
 		order.CaptureId = &cid
 		order.CaptureStatus = "COMPLETED"
-		if payerEmail != "" {
-			order.PayerEmail = payerEmail
+		if v := strings.ToUpper(strings.TrimSpace(payerId)); v != "" {
+			order.PayerId = v
+		}
+		if v := strings.ToLower(strings.TrimSpace(payerEmail)); v != "" {
+			order.PayerEmail = v
+		}
+		if v := strings.ToUpper(strings.TrimSpace(payerCountry)); v != "" {
+			order.PayerCountry = v
+		}
+		if v := strings.ToUpper(strings.TrimSpace(payerStatus)); v != "" {
+			order.PayerStatus = v
 		}
 
 		// Attempt atomic wallet credit using the frozen PromisedQuota

@@ -139,6 +139,24 @@ func InitOptionMap() {
 	common.OptionMap["PayPalMinTopUp"] = strconv.Itoa(setting.PayPalMinTopUp)
 	common.OptionMap["PayPalBrandName"] = setting.PayPalBrandName
 	common.OptionMap["PayPalReturnUrl"] = setting.PayPalReturnUrl
+	common.OptionMap["PayPalRiskEnabled"] = strconv.FormatBool(setting.PayPalRiskEnabled)
+	common.OptionMap["PayPalRiskTier0SingleUSD"] = strconv.Itoa(setting.PayPalRiskTier0SingleUSD)
+	common.OptionMap["PayPalRiskTier0DailyUSD"] = strconv.Itoa(setting.PayPalRiskTier0DailyUSD)
+	common.OptionMap["PayPalRiskTier0WeeklyUSD"] = strconv.Itoa(setting.PayPalRiskTier0WeeklyUSD)
+	common.OptionMap["PayPalRiskTier1SingleUSD"] = strconv.Itoa(setting.PayPalRiskTier1SingleUSD)
+	common.OptionMap["PayPalRiskTier1DailyUSD"] = strconv.Itoa(setting.PayPalRiskTier1DailyUSD)
+	common.OptionMap["PayPalRiskTier1WeeklyUSD"] = strconv.Itoa(setting.PayPalRiskTier1WeeklyUSD)
+	common.OptionMap["PayPalRiskTier2SingleUSD"] = strconv.Itoa(setting.PayPalRiskTier2SingleUSD)
+	common.OptionMap["PayPalRiskTier2DailyUSD"] = strconv.Itoa(setting.PayPalRiskTier2DailyUSD)
+	common.OptionMap["PayPalRiskTier2WeeklyUSD"] = strconv.Itoa(setting.PayPalRiskTier2WeeklyUSD)
+	common.OptionMap["PayPalRiskMaxAccountsPerPayer"] = strconv.Itoa(setting.PayPalRiskMaxAccountsPerPayer)
+	common.OptionMap["PayPalRiskMaxUnverifiedUSD"] = strconv.Itoa(setting.PayPalRiskMaxUnverifiedUSD)
+	common.OptionMap["PayPalRiskMaxPendingPerHour"] = strconv.Itoa(setting.PayPalRiskMaxPendingPerHour)
+	common.OptionMap["PayPalRiskMaxDeclined24h"] = strconv.Itoa(setting.PayPalRiskMaxDeclined24h)
+	common.OptionMap["PayPalRiskMaxOrdersPerIP10m"] = strconv.Itoa(setting.PayPalRiskMaxOrdersPerIP10m)
+	common.OptionMap["PayPalRiskAutoBanOnDispute"] = strconv.FormatBool(setting.PayPalRiskAutoBanOnDispute)
+	common.OptionMap["PayPalRiskAlertEmail"] = setting.PayPalRiskAlertEmail
+	common.OptionMap["PayPalRiskBlockedCountries"] = setting.PayPalRiskBlockedCountries
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
@@ -639,7 +657,13 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.WaffoPancakeMinTopUp, _ = strconv.Atoi(value)
 	case "PayPalEnabled", "PayPalSandbox", "PayPalClientId", "PayPalClientSecret",
 		"PayPalWebhookId", "PayPalMerchantId", "PayPalCurrency", "PayPalUnitPrice",
-		"PayPalMinTopUp", "PayPalBrandName", "PayPalReturnUrl":
+		"PayPalMinTopUp", "PayPalBrandName", "PayPalReturnUrl",
+		"PayPalRiskEnabled", "PayPalRiskTier0SingleUSD", "PayPalRiskTier0DailyUSD", "PayPalRiskTier0WeeklyUSD",
+		"PayPalRiskTier1SingleUSD", "PayPalRiskTier1DailyUSD", "PayPalRiskTier1WeeklyUSD",
+		"PayPalRiskTier2SingleUSD", "PayPalRiskTier2DailyUSD", "PayPalRiskTier2WeeklyUSD",
+		"PayPalRiskMaxAccountsPerPayer", "PayPalRiskMaxUnverifiedUSD",
+		"PayPalRiskMaxPendingPerHour", "PayPalRiskMaxDeclined24h", "PayPalRiskMaxOrdersPerIP10m",
+		"PayPalRiskAutoBanOnDispute", "PayPalRiskAlertEmail", "PayPalRiskBlockedCountries":
 		setting.ApplyPayPalOption(key, value)
 	case "TopupGroupRatio":
 		err = common.UpdateTopupGroupRatioByJSONString(value)

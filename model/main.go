@@ -357,6 +357,7 @@ func migrateDB() error {
 		&PayPalOrder{},
 		&PayPalWebhookEvent{},
 		&PayPalAdjustment{},
+		&PayPalRiskBlacklist{},
 		&QuotaData{},
 		&Task{},
 		&TaskPlugin{},

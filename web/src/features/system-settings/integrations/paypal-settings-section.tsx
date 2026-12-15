@@ -296,7 +296,7 @@ export function PayPalSettingsSection({ values, onValueChange }: Props) {
           <Label htmlFor='paypal-brand-name'>{t('Checkout Brand Name')}</Label>
           <Input
             id='paypal-brand-name'
-            placeholder='Nova Motion'
+            placeholder='My API Gateway'
             maxLength={127}
             value={values.PayPalBrandName}
             onChange={(event) =>

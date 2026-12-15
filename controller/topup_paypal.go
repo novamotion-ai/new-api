@@ -217,12 +217,30 @@ func RequestPayPalAmount(c *gin.Context) {
 		paymentError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
+	riskDecision, riskErr := evaluatePayPalPreOrderRisk(id, quote.FaceAmountUSD, c.ClientIP(), cfg, false)
+	if riskErr != nil {
+		logger.LogError(c.Request.Context(), common.LogText("PayPal pre-quote risk evaluation failed user_id=%d err=%q", id, riskErr.Error()))
+		paymentError(c, common.NewMessage("Unable to verify payment eligibility right now. Please try again shortly."))
+		return
+	}
+	if !riskDecision.Allowed {
+		logger.LogWarn(c.Request.Context(), common.LogText("PayPal quote blocked user_id=%d amount=%d code=%s client_ip=%s", id, quote.FaceAmountUSD, riskDecision.Code, c.ClientIP()))
+		paymentError(c, common.NewMessage(riskDecision.Message))
+		return
+	}
+	resp := gin.H{
 		"message":     "success",
 		"data":        quote.AmountStr,
 		"gross_cents": quote.GrossCents,
 		"currency":    quote.Currency,
-	})
+	}
+	if riskDecision.TierState != nil {
+		resp["risk_tier"] = riskDecision.TierState.Tier
+		resp["single_max_usd"] = riskDecision.TierState.SingleMaxUSD
+		resp["daily_remaining_usd"] = riskDecision.TierState.DailyRemainingUSD
+		resp["weekly_remaining_usd"] = riskDecision.TierState.WeeklyRemainingUSD
+	}
+	c.JSON(http.StatusOK, resp)
 }
 
 // RequestPayPalPay persists the local intent BEFORE calling PayPal, binds the returned order ID, and returns approve_url.
@@ -273,12 +291,6 @@ func RequestPayPalPay(c *gin.Context) {
 		return
 	}
 
-	tradeNo, err := generatePayPalTradeNo()
-	if err != nil {
-		paymentError(c, common.NewMessage("Failed to create order"))
-		return
-	}
-
 	var attemptPtr *string
 	if trimmedKey := strings.TrimSpace(req.AttemptKey); trimmedKey != "" {
 		if len(trimmedKey) > 96 {
@@ -286,6 +298,42 @@ func RequestPayPalPay(c *gin.Context) {
 			return
 		}
 		attemptPtr = &trimmedKey
+	}
+
+	// Serialize per-user order creation to prevent parallel velocity bypasses.
+	lockPayPalUserRisk(id)
+	defer unlockPayPalUserRisk(id)
+
+	enforceVelocity := true
+	if attemptPtr != nil {
+		var existing model.PayPalOrder
+		qErr := model.DB.Where("user_id = ? AND attempt_key = ?", id, *attemptPtr).First(&existing).Error
+		if qErr == nil {
+			if existing.Status != model.PayPalOrderStatusCreating && existing.Status != model.PayPalOrderStatusPending {
+				c.JSON(http.StatusConflict, gin.H{"message": "error", "data": "Previous payment attempt is no longer active; please start a new payment"})
+				return
+			}
+			enforceVelocity = false
+		}
+	}
+
+	clientIP := strings.TrimSpace(c.ClientIP())
+	riskDecision, riskErr := evaluatePayPalPreOrderRisk(id, quote.FaceAmountUSD, clientIP, cfg, enforceVelocity)
+	if riskErr != nil {
+		logger.LogError(ctx, common.LogText("PayPal pre-order risk check failed user_id=%d err=%q", id, riskErr.Error()))
+		paymentError(c, common.NewMessage("Unable to verify payment eligibility right now. Please try again shortly."))
+		return
+	}
+	if !riskDecision.Allowed {
+		logger.LogWarn(ctx, common.LogText("PayPal order creation blocked user_id=%d amount=%d code=%s client_ip=%s", id, quote.FaceAmountUSD, riskDecision.Code, clientIP))
+		paymentError(c, common.NewMessage(riskDecision.Message))
+		return
+	}
+
+	tradeNo, err := generatePayPalTradeNo()
+	if err != nil {
+		paymentError(c, common.NewMessage("Failed to create order"))
+		return
 	}
 
 	now := common.GetTimestamp()
@@ -300,6 +348,7 @@ func RequestPayPalPay(c *gin.Context) {
 		FaceAmountUSD:     quote.FaceAmountUSD,
 		QuotedAmountCents: quote.GrossCents,
 		PromisedQuota:     quote.PromisedQuota,
+		ClientIp:          strings.ToLower(clientIP),
 		Status:            model.PayPalOrderStatusCreating,
 		CreateTime:        now,
 		UpdateTime:        now,
@@ -450,7 +499,7 @@ func CapturePayPalPay(c *gin.Context) {
 		return
 	}
 
-	status, err := captureAndSettlePayPalOrder(ctx, cfg, local, c.ClientIP(), true)
+	status, err := captureAndSettlePayPalOrder(ctx, cfg, local, c.ClientIP(), true, true)
 	if err != nil {
 		logger.LogWarn(ctx, common.LogText("PayPal browser capture incomplete user_id=%d trade_no=%s status=%s error=%q", userID, local.TradeNo, status, err.Error()))
 		if status == model.PayPalOrderStatusProcessing {
@@ -467,6 +516,10 @@ func CapturePayPalPay(c *gin.Context) {
 		}
 		if errors.Is(err, model.ErrPayPalFundedUncredited) {
 			paymentError(c, common.NewMessage("Payment was received by PayPal, but wallet crediting requires support review. Reference: {{trade_no}}", map[string]any{"trade_no": local.TradeNo}))
+			return
+		}
+		if errors.Is(err, service.ErrPayPalRiskBlocked) {
+			paymentError(c, common.NewMessage("This payment was declined by automated security controls. No funds were captured."))
 			return
 		}
 		paymentError(c, common.NewMessage("Payment has not been completed yet"))
@@ -511,7 +564,8 @@ func GetPayPalOrderStatus(c *gin.Context) {
 
 // captureAndSettlePayPalOrder is the single shared capture + authoritative verification + settlement engine
 // used by browser return, CHECKOUT.ORDER.APPROVED / PAYMENT.CAPTURE.COMPLETED webhooks, and admin reconcile.
-func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSnapshot, local *model.PayPalOrder, callerIP string, allowInitiateCapture bool) (string, error) {
+// isBrowserBuyer MUST be true ONLY for direct buyer browser return calls (never webhooks or admin reconcile).
+func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSnapshot, local *model.PayPalOrder, callerIP string, allowInitiateCapture bool, isBrowserBuyer bool) (string, error) {
 	if local == nil {
 		return "", model.ErrPayPalOrderNotFound
 	}
@@ -525,6 +579,11 @@ func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSn
 		return local.Status, errors.New("paypal order_id is not bound yet")
 	}
 
+	// Lock ordering invariant: ALWAYS acquire per-user risk lock BEFORE per-order lock.
+	// Serializes concurrent multi-tab captures for the same user without deadlock risk.
+	lockPayPalUserRisk(local.UserId)
+	defer unlockPayPalUserRisk(local.UserId)
+
 	LockOrder(local.TradeNo)
 	defer UnlockOrder(local.TradeNo)
 
@@ -536,6 +595,13 @@ func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSn
 	if fresh.Credited {
 		return model.PayPalOrderStatusCredited, nil
 	}
+	if fresh.Status == model.PayPalOrderStatusBlocked {
+		return model.PayPalOrderStatusBlocked, service.ErrPayPalRiskBlocked
+	}
+	if fresh.Status == model.PayPalOrderStatusFundedUncredited && isBrowserBuyer {
+		return model.PayPalOrderStatusFundedUncredited, model.ErrPayPalFundedUncredited
+	}
+	prevStatus := fresh.Status
 
 	remoteOrderID := *fresh.PayPalOrderId
 	var remoteOrder *service.PayPalOrderResponse
@@ -577,6 +643,46 @@ func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSn
 		if strings.ToUpper(remoteOrder.Status) != "APPROVED" {
 			return fresh.Status, fmt.Errorf("%w: status=%s", service.ErrPayPalOrderNotApproved, remoteOrder.Status)
 		}
+		// Layer 4 Pre-Capture Atomic DB Reservation: inspects authoritative PayPal payer/card metadata
+		// inside a DB transaction (with PG advisory locks on user_id + payer_id) and transitions status -> 'capturing'
+		// strictly BEFORE CaptureOrder is ever called. Rejecting here captures $0.00 -> zero chargebacks or dispute fees.
+		profile := service.ExtractPayPalPayerProfile(remoteOrder)
+		buyerIP := ""
+		if isBrowserBuyer {
+			buyerIP = strings.TrimSpace(callerIP)
+		}
+		blockedReason, alreadyTerm, termStatus, riskErr := model.ReservePayPalPreCapture(model.PayPalPreCaptureParams{
+			TradeNo:           fresh.TradeNo,
+			Environment:       cfg.Environment,
+			PayerID:           profile.PayerID,
+			PayerEmail:        profile.PayerEmail,
+			PayerCountry:      profile.CountryCode,
+			PayerStatus:       profile.AccountStatus,
+			FundingSource:     profile.FundingSource,
+			BuyerIP:           buyerIP,
+			BlockedCountries:  cfg.RiskBlockedCountries,
+			IsDisposablePayer: isDisposableEmail(profile.PayerEmail),
+			Config:            cfg,
+		})
+		if riskErr != nil {
+			logger.LogError(ctx, common.LogText("PayPal pre-capture reservation error user_id=%d trade_no=%s err=%q", fresh.UserId, fresh.TradeNo, riskErr.Error()))
+			return fresh.Status, riskErr
+		}
+		if alreadyTerm {
+			if termStatus == model.PayPalOrderStatusCredited {
+				return model.PayPalOrderStatusCredited, nil
+			}
+			if termStatus == model.PayPalOrderStatusBlocked {
+				return model.PayPalOrderStatusBlocked, fmt.Errorf("%w: %s", service.ErrPayPalRiskBlocked, blockedReason)
+			}
+			return termStatus, model.ErrPayPalFundedUncredited
+		}
+		if blockedReason != "" {
+			logger.LogWarn(ctx, common.LogText("PayPal order BLOCKED before capture user_id=%d trade_no=%s payer_id=%s country=%s status=%s source=%s reason=%s",
+				fresh.UserId, fresh.TradeNo, profile.PayerID, profile.CountryCode, profile.AccountStatus, profile.FundingSource, blockedReason))
+			return model.PayPalOrderStatusBlocked, fmt.Errorf("%w: %s", service.ErrPayPalRiskBlocked, blockedReason)
+		}
+
 		capturedOrder, capErr := payPalClient.CaptureOrder(ctx, cfg, remoteOrderID, fresh.TradeNo)
 		if capErr != nil {
 			if errors.Is(capErr, service.ErrPayPalAlreadyCaptured) {
@@ -585,6 +691,10 @@ func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSn
 					return fresh.Status, err
 				}
 			} else {
+				var apiErr *service.PayPalAPIError
+				if errors.As(capErr, &apiErr) && apiErr.IsClient {
+					_ = model.MarkPayPalOrderFailed(fresh.TradeNo, model.PayPalOrderStatusFailed, "DECLINED", apiErr.Error())
+				}
 				return fresh.Status, capErr
 			}
 		}
@@ -610,18 +720,26 @@ func captureAndSettlePayPalOrder(ctx context.Context, cfg setting.PayPalConfigSn
 		}
 	}
 
-	alreadyDone, creditedQuota, sErr := model.SettlePayPalOrder(
+	alreadyDone, creditedQuota, sErr := model.SettlePayPalOrderWithProfile(
 		fresh.TradeNo,
 		cfg.Environment,
 		verified.MerchantID,
 		verified.OrderID,
 		verified.CaptureID,
+		verified.PayerID,
 		verified.PayerEmail,
+		verified.PayerCountry,
+		verified.PayerStatus,
 		callerIP,
 		verified.GrossCents,
 	)
 	if sErr != nil {
 		if errors.Is(sErr, model.ErrPayPalFundedUncredited) {
+			if prevStatus != model.PayPalOrderStatusFundedUncredited {
+				if ev, eErr := model.BuildPayPalOrderEvidence(fresh.TradeNo, "FUNDED_UNCREDITED", sErr.Error()); eErr == nil && ev != nil {
+					sendPayPalRiskAlertAsync(ctx, cfg, ev)
+				}
+			}
 			return model.PayPalOrderStatusFundedUncredited, sErr
 		}
 		return fresh.Status, sErr
@@ -649,7 +767,7 @@ func ReconcilePayPalTopUp(ctx context.Context, tradeNo string, callerIP string) 
 	if local.Environment != cfg.Environment {
 		return common.NewMessage("Order environment does not match active PayPal environment")
 	}
-	status, err := captureAndSettlePayPalOrder(ctx, cfg, local, callerIP, true)
+	status, err := captureAndSettlePayPalOrder(ctx, cfg, local, callerIP, true, false)
 	if err != nil {
 		return common.NewMessage("PayPal verification did not confirm a completed capture (status: {{status}})", map[string]any{"status": status})
 	}
@@ -836,9 +954,9 @@ func processVerifiedPayPalWebhook(ctx context.Context, cfg setting.PayPalConfigS
 			return true, "", err
 		}
 		// Closed-browser approval backstop: capture and settle using the exact same authoritative flow
-		status, capErr := captureAndSettlePayPalOrder(ctx, cfg, local, callerIP, true)
+		status, capErr := captureAndSettlePayPalOrder(ctx, cfg, local, callerIP, true, false)
 		if capErr != nil {
-			if errors.Is(capErr, service.ErrPayPalCapturePending) || errors.Is(capErr, service.ErrPayPalCaptureDeclined) || errors.Is(capErr, service.ErrPayPalReviewRequired) || errors.Is(capErr, model.ErrPayPalFundedUncredited) {
+			if errors.Is(capErr, service.ErrPayPalCapturePending) || errors.Is(capErr, service.ErrPayPalCaptureDeclined) || errors.Is(capErr, service.ErrPayPalReviewRequired) || errors.Is(capErr, model.ErrPayPalFundedUncredited) || errors.Is(capErr, service.ErrPayPalRiskBlocked) {
 				return false, "order status=" + status, nil
 			}
 			return true, "", capErr
@@ -875,8 +993,15 @@ func processVerifiedPayPalWebhook(ctx context.Context, cfg setting.PayPalConfigS
 			return true, "", err
 		}
 		// Never trust webhook payload alone: verify authoritative order & capture against PayPal API
-		status, sErr := captureAndSettlePayPalOrder(ctx, cfg, local, callerIP, false)
+		status, sErr := captureAndSettlePayPalOrder(ctx, cfg, local, callerIP, false, false)
 		if sErr != nil {
+			if errors.Is(sErr, service.ErrPayPalRiskBlocked) {
+				_ = model.MarkPayPalOrderFailed(local.TradeNo, model.PayPalOrderStatusReview, "COMPLETED", "capture completed on previously blocked order")
+				if ev, eErr := model.BuildPayPalOrderEvidence(local.TradeNo, "BLOCKED_ORDER_CAPTURED", "PayPal reported PAYMENT.CAPTURE.COMPLETED for an order previously marked blocked; manual review/refund required"); eErr == nil && ev != nil {
+					sendPayPalRiskAlertAsync(ctx, cfg, ev)
+				}
+				return false, "blocked order captured -> flagged for review", nil
+			}
 			if errors.Is(sErr, service.ErrPayPalReviewRequired) || errors.Is(sErr, model.ErrPayPalFundedUncredited) {
 				return false, "settlement exception status=" + status, nil
 			}
@@ -995,6 +1120,23 @@ func processVerifiedPayPalWebhook(ctx context.Context, cfg setting.PayPalConfigS
 		if dup {
 			return false, "duplicate refund adjustment ignored", nil
 		}
+		// Layer 5 Kill Switch on involuntary reversal / bank chargeback (NOT voluntary merchant refunds)
+		if kind == "reversal" {
+			ev, kErr := model.EnforcePayPalDisputeKillSwitch(
+				cfg.Environment, cfg.MerchantId, []string{captureID}, nil, externalID,
+				event.EventType, "payment_capture_reversed", cfg.RiskAutoBanOnDispute,
+			)
+			if kErr != nil {
+				if errors.Is(kErr, model.ErrPayPalOrderNotFound) {
+					sendPayPalRiskAlertAsync(ctx, cfg, buildUnmatchedDisputeEvidence(event.EventType, externalID, "REVERSED", "payment_capture_reversed", []string{captureID}, nil, cfg.Currency))
+				} else {
+					logger.LogError(ctx, common.LogText("PayPal reversal kill-switch error capture_id=%s err=%q", captureID, kErr.Error()))
+					return true, "", kErr
+				}
+			} else if ev != nil {
+				sendPayPalRiskAlertAsync(ctx, cfg, ev)
+			}
+		}
 		return false, fmt.Sprintf("%s applied cents=%d", kind, grossCents), nil
 
 	case "CUSTOMER.DISPUTE.CREATED", "CUSTOMER.DISPUTE.UPDATED", "CUSTOMER.DISPUTE.RESOLVED":
@@ -1004,19 +1146,34 @@ func processVerifiedPayPalWebhook(ctx context.Context, cfg setting.PayPalConfigS
 			Reason               string `json:"reason"`
 			DisputedTransactions []struct {
 				SellerTransactionID string `json:"seller_transaction_id"`
+				InvoiceNumber       string `json:"invoice_number"`
+				Custom              string `json:"custom"`
 			} `json:"disputed_transactions"`
 		}
 		if err := json.Unmarshal(event.Resource, &dispRes); err != nil {
 			return false, "", err
 		}
-		captureID := ""
-		if len(dispRes.DisputedTransactions) > 0 {
-			captureID = dispRes.DisputedTransactions[0].SellerTransactionID
+		var captureIDs []string
+		var tradeNos []string
+		for _, dt := range dispRes.DisputedTransactions {
+			if v := strings.TrimSpace(dt.SellerTransactionID); v != "" {
+				captureIDs = append(captureIDs, v)
+			}
+			if v := strings.TrimSpace(dt.InvoiceNumber); v != "" {
+				tradeNos = append(tradeNos, v)
+			}
+			if v := strings.TrimSpace(dt.Custom); v != "" {
+				tradeNos = append(tradeNos, v)
+			}
 		}
-		_, err := model.RecordPayPalDisputeEvent(
+		primaryCaptureID := ""
+		if len(captureIDs) > 0 {
+			primaryCaptureID = captureIDs[0]
+		}
+		dup, err := model.RecordPayPalDisputeEvent(
 			cfg.Environment,
 			cfg.MerchantId,
-			captureID,
+			primaryCaptureID,
 			dispRes.DisputeID,
 			event.EventType,
 			dispRes.Status,
@@ -1025,8 +1182,26 @@ func processVerifiedPayPalWebhook(ctx context.Context, cfg setting.PayPalConfigS
 		if err != nil {
 			return true, "", err
 		}
+		// Layer 5 Kill Switch: immediately auto-freeze account, revoke sessions/PATs/API tokens, blacklist payer/email/IP,
+		// and email evidence pack on dispute creation (with fallback ops alert even if no local order matched).
+		if event.EventType == "CUSTOMER.DISPUTE.CREATED" && !dup {
+			ev, kErr := model.EnforcePayPalDisputeKillSwitch(
+				cfg.Environment, cfg.MerchantId, captureIDs, tradeNos, dispRes.DisputeID,
+				event.EventType, dispRes.Reason, cfg.RiskAutoBanOnDispute,
+			)
+			if kErr != nil {
+				if errors.Is(kErr, model.ErrPayPalOrderNotFound) {
+					sendPayPalRiskAlertAsync(ctx, cfg, buildUnmatchedDisputeEvidence(event.EventType, dispRes.DisputeID, dispRes.Status, dispRes.Reason, captureIDs, tradeNos, cfg.Currency))
+				} else {
+					logger.LogError(ctx, common.LogText("PayPal dispute kill-switch error capture_ids=%v dispute_id=%s err=%q", captureIDs, dispRes.DisputeID, kErr.Error()))
+					return true, "", kErr
+				}
+			} else if ev != nil {
+				sendPayPalRiskAlertAsync(ctx, cfg, ev)
+			}
+		}
 		logger.LogWarn(ctx, common.LogText("PayPal dispute event recorded event_type=%s dispute_id=%s capture_id=%s status=%s reason=%s",
-			event.EventType, dispRes.DisputeID, captureID, dispRes.Status, dispRes.Reason))
+			event.EventType, dispRes.DisputeID, primaryCaptureID, dispRes.Status, dispRes.Reason))
 		return false, "dispute recorded status=" + dispRes.Status, nil
 
 	default:

@@ -168,6 +168,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/option/waffo-pancake/subscription-product":        accessTokenScopeRule("option:write"),
 	"GET /api/option/waffo-pancake/subscription-product-options": accessTokenScopeRule("option:read"),
 	"POST /api/option/paypal/save":                               accessTokenScopeRule("option:write"),
+	"POST /api/option/paypal/risk/test-alert":                    accessTokenScopeRule("option:write"),
+	"GET /api/option/paypal/risk/blacklist":                      accessTokenScopeRule("option:read"),
+	"DELETE /api/option/paypal/risk/blacklist/:id":               accessTokenScopeRule("option:write"),
 
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),

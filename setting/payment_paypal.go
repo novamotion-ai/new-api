@@ -27,6 +27,22 @@ const (
 	PayPalDefaultCurrency   = "USD"
 	PayPalEnvLive           = "live"
 	PayPalEnvSandbox        = "sandbox"
+
+	PayPalDefaultRiskTier0SingleUSD      = 100
+	PayPalDefaultRiskTier0DailyUSD       = 100
+	PayPalDefaultRiskTier0WeeklyUSD      = 200
+	PayPalDefaultRiskTier1SingleUSD      = 500
+	PayPalDefaultRiskTier1DailyUSD       = 1000
+	PayPalDefaultRiskTier1WeeklyUSD      = 3000
+	PayPalDefaultRiskTier2SingleUSD      = 3000
+	PayPalDefaultRiskTier2DailyUSD       = 10000
+	PayPalDefaultRiskTier2WeeklyUSD      = 25000
+	PayPalDefaultRiskMaxAccountsPerPayer = 2
+	PayPalDefaultRiskMaxUnverifiedUSD    = 50
+	PayPalDefaultRiskMaxPendingPerHour   = 3
+	PayPalDefaultRiskMaxDeclined24h      = 3
+	PayPalDefaultRiskMaxOrdersPerIP10m   = 4
+	PayPalDefaultRiskBlockedCountries    = "CU,IR,KP,SY,RU,BY"
 )
 
 var (
@@ -44,6 +60,26 @@ var (
 	PayPalMinTopUp     = PayPalDefaultMinTopUp
 	PayPalBrandName    = ""
 	PayPalReturnUrl    = ""
+
+	// Automated PayPal anti-fraud & risk control options (generic, runtime-configurable)
+	PayPalRiskEnabled             = true
+	PayPalRiskTier0SingleUSD      = PayPalDefaultRiskTier0SingleUSD
+	PayPalRiskTier0DailyUSD       = PayPalDefaultRiskTier0DailyUSD
+	PayPalRiskTier0WeeklyUSD      = PayPalDefaultRiskTier0WeeklyUSD
+	PayPalRiskTier1SingleUSD      = PayPalDefaultRiskTier1SingleUSD
+	PayPalRiskTier1DailyUSD       = PayPalDefaultRiskTier1DailyUSD
+	PayPalRiskTier1WeeklyUSD      = PayPalDefaultRiskTier1WeeklyUSD
+	PayPalRiskTier2SingleUSD      = PayPalDefaultRiskTier2SingleUSD
+	PayPalRiskTier2DailyUSD       = PayPalDefaultRiskTier2DailyUSD
+	PayPalRiskTier2WeeklyUSD      = PayPalDefaultRiskTier2WeeklyUSD
+	PayPalRiskMaxAccountsPerPayer = PayPalDefaultRiskMaxAccountsPerPayer
+	PayPalRiskMaxUnverifiedUSD    = PayPalDefaultRiskMaxUnverifiedUSD
+	PayPalRiskMaxPendingPerHour   = PayPalDefaultRiskMaxPendingPerHour
+	PayPalRiskMaxDeclined24h      = PayPalDefaultRiskMaxDeclined24h
+	PayPalRiskMaxOrdersPerIP10m   = PayPalDefaultRiskMaxOrdersPerIP10m
+	PayPalRiskAutoBanOnDispute    = true
+	PayPalRiskAlertEmail          = ""
+	PayPalRiskBlockedCountries    = PayPalDefaultRiskBlockedCountries
 )
 
 // PayPalConfigSnapshot is an immutable point-in-time copy of all PayPal runtime settings.
@@ -61,6 +97,25 @@ type PayPalConfigSnapshot struct {
 	BrandName    string
 	ReturnUrl    string
 	CredVersion  uint64
+
+	RiskEnabled             bool
+	RiskTier0SingleUSD      int
+	RiskTier0DailyUSD       int
+	RiskTier0WeeklyUSD      int
+	RiskTier1SingleUSD      int
+	RiskTier1DailyUSD       int
+	RiskTier1WeeklyUSD      int
+	RiskTier2SingleUSD      int
+	RiskTier2DailyUSD       int
+	RiskTier2WeeklyUSD      int
+	RiskMaxAccountsPerPayer int
+	RiskMaxUnverifiedUSD    int
+	RiskMaxPendingPerHour   int
+	RiskMaxDeclined24h      int
+	RiskMaxOrdersPerIP10m   int
+	RiskAutoBanOnDispute    bool
+	RiskAlertEmail          string
+	RiskBlockedCountries    string
 }
 
 // GetPayPalConfigSnapshot returns a coherent read-locked snapshot of the active PayPal config.
@@ -92,19 +147,37 @@ func GetPayPalConfigSnapshot() PayPalConfigSnapshot {
 	}
 
 	return PayPalConfigSnapshot{
-		Enabled:      PayPalEnabled,
-		Sandbox:      PayPalSandbox,
-		Environment:  env,
-		ClientId:     strings.TrimSpace(PayPalClientId),
-		ClientSecret: strings.TrimSpace(PayPalClientSecret),
-		WebhookId:    strings.TrimSpace(PayPalWebhookId),
-		MerchantId:   strings.TrimSpace(PayPalMerchantId),
-		Currency:     currency,
-		UnitPrice:    unitPrice,
-		MinTopUp:     minTopUp,
-		BrandName:    strings.TrimSpace(PayPalBrandName),
-		ReturnUrl:    strings.TrimSpace(PayPalReturnUrl),
-		CredVersion:  payPalCredVer.Load(),
+		Enabled:                 PayPalEnabled,
+		Sandbox:                 PayPalSandbox,
+		Environment:             env,
+		ClientId:                strings.TrimSpace(PayPalClientId),
+		ClientSecret:            strings.TrimSpace(PayPalClientSecret),
+		WebhookId:               strings.TrimSpace(PayPalWebhookId),
+		MerchantId:              strings.TrimSpace(PayPalMerchantId),
+		Currency:                currency,
+		UnitPrice:               unitPrice,
+		MinTopUp:                minTopUp,
+		BrandName:               strings.TrimSpace(PayPalBrandName),
+		ReturnUrl:               strings.TrimSpace(PayPalReturnUrl),
+		CredVersion:             payPalCredVer.Load(),
+		RiskEnabled:             PayPalRiskEnabled,
+		RiskTier0SingleUSD:      PayPalRiskTier0SingleUSD,
+		RiskTier0DailyUSD:       PayPalRiskTier0DailyUSD,
+		RiskTier0WeeklyUSD:      PayPalRiskTier0WeeklyUSD,
+		RiskTier1SingleUSD:      PayPalRiskTier1SingleUSD,
+		RiskTier1DailyUSD:       PayPalRiskTier1DailyUSD,
+		RiskTier1WeeklyUSD:      PayPalRiskTier1WeeklyUSD,
+		RiskTier2SingleUSD:      PayPalRiskTier2SingleUSD,
+		RiskTier2DailyUSD:       PayPalRiskTier2DailyUSD,
+		RiskTier2WeeklyUSD:      PayPalRiskTier2WeeklyUSD,
+		RiskMaxAccountsPerPayer: PayPalRiskMaxAccountsPerPayer,
+		RiskMaxUnverifiedUSD:    PayPalRiskMaxUnverifiedUSD,
+		RiskMaxPendingPerHour:   PayPalRiskMaxPendingPerHour,
+		RiskMaxDeclined24h:      PayPalRiskMaxDeclined24h,
+		RiskMaxOrdersPerIP10m:   PayPalRiskMaxOrdersPerIP10m,
+		RiskAutoBanOnDispute:    PayPalRiskAutoBanOnDispute,
+		RiskAlertEmail:          strings.TrimSpace(PayPalRiskAlertEmail),
+		RiskBlockedCountries:    strings.ToUpper(strings.TrimSpace(PayPalRiskBlockedCountries)),
 	}
 }
 
@@ -147,6 +220,70 @@ func ApplyPayPalOption(key, value string) {
 		PayPalBrandName = strings.TrimSpace(value)
 	case "PayPalReturnUrl":
 		PayPalReturnUrl = strings.TrimSpace(value)
+	case "PayPalRiskEnabled":
+		PayPalRiskEnabled = strings.TrimSpace(value) == "true"
+	case "PayPalRiskTier0SingleUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier0SingleUSD = parsed
+		}
+	case "PayPalRiskTier0DailyUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier0DailyUSD = parsed
+		}
+	case "PayPalRiskTier0WeeklyUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier0WeeklyUSD = parsed
+		}
+	case "PayPalRiskTier1SingleUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier1SingleUSD = parsed
+		}
+	case "PayPalRiskTier1DailyUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier1DailyUSD = parsed
+		}
+	case "PayPalRiskTier1WeeklyUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier1WeeklyUSD = parsed
+		}
+	case "PayPalRiskTier2SingleUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier2SingleUSD = parsed
+		}
+	case "PayPalRiskTier2DailyUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier2DailyUSD = parsed
+		}
+	case "PayPalRiskTier2WeeklyUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskTier2WeeklyUSD = parsed
+		}
+	case "PayPalRiskMaxAccountsPerPayer":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskMaxAccountsPerPayer = parsed
+		}
+	case "PayPalRiskMaxUnverifiedUSD":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 0 {
+			PayPalRiskMaxUnverifiedUSD = parsed
+		}
+	case "PayPalRiskMaxPendingPerHour":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskMaxPendingPerHour = parsed
+		}
+	case "PayPalRiskMaxDeclined24h":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskMaxDeclined24h = parsed
+		}
+	case "PayPalRiskMaxOrdersPerIP10m":
+		if parsed, err := strconv.Atoi(strings.TrimSpace(value)); err == nil && parsed >= 1 {
+			PayPalRiskMaxOrdersPerIP10m = parsed
+		}
+	case "PayPalRiskAutoBanOnDispute":
+		PayPalRiskAutoBanOnDispute = strings.TrimSpace(value) == "true"
+	case "PayPalRiskAlertEmail":
+		PayPalRiskAlertEmail = strings.TrimSpace(value)
+	case "PayPalRiskBlockedCountries":
+		PayPalRiskBlockedCountries = strings.ToUpper(strings.TrimSpace(value))
 	}
 }
 
@@ -155,7 +292,13 @@ func IsPayPalOptionKey(key string) bool {
 	switch key {
 	case "PayPalEnabled", "PayPalSandbox", "PayPalClientId", "PayPalClientSecret",
 		"PayPalWebhookId", "PayPalMerchantId", "PayPalCurrency", "PayPalUnitPrice",
-		"PayPalMinTopUp", "PayPalBrandName", "PayPalReturnUrl":
+		"PayPalMinTopUp", "PayPalBrandName", "PayPalReturnUrl",
+		"PayPalRiskEnabled", "PayPalRiskTier0SingleUSD", "PayPalRiskTier0DailyUSD", "PayPalRiskTier0WeeklyUSD",
+		"PayPalRiskTier1SingleUSD", "PayPalRiskTier1DailyUSD", "PayPalRiskTier1WeeklyUSD",
+		"PayPalRiskTier2SingleUSD", "PayPalRiskTier2DailyUSD", "PayPalRiskTier2WeeklyUSD",
+		"PayPalRiskMaxAccountsPerPayer", "PayPalRiskMaxUnverifiedUSD",
+		"PayPalRiskMaxPendingPerHour", "PayPalRiskMaxDeclined24h", "PayPalRiskMaxOrdersPerIP10m",
+		"PayPalRiskAutoBanOnDispute", "PayPalRiskAlertEmail", "PayPalRiskBlockedCountries":
 		return true
 	default:
 		return false
@@ -238,6 +381,35 @@ func ValidatePayPalOptionSet(overrides map[string]string) error {
 				}
 			}
 			returnUrl = trimmed
+		case "PayPalRiskEnabled", "PayPalRiskAutoBanOnDispute":
+			if trimmed != "true" && trimmed != "false" {
+				return fmt.Errorf("%s must be true or false", key)
+			}
+		case "PayPalRiskTier0SingleUSD", "PayPalRiskTier0DailyUSD", "PayPalRiskTier0WeeklyUSD",
+			"PayPalRiskTier1SingleUSD", "PayPalRiskTier1DailyUSD", "PayPalRiskTier1WeeklyUSD",
+			"PayPalRiskTier2SingleUSD", "PayPalRiskTier2DailyUSD", "PayPalRiskTier2WeeklyUSD":
+			parsed, err := strconv.Atoi(trimmed)
+			if err != nil || parsed < 1 || parsed > 100000 {
+				return fmt.Errorf("%s must be an integer between 1 and 100000", key)
+			}
+		case "PayPalRiskMaxAccountsPerPayer", "PayPalRiskMaxPendingPerHour", "PayPalRiskMaxDeclined24h", "PayPalRiskMaxOrdersPerIP10m":
+			parsed, err := strconv.Atoi(trimmed)
+			if err != nil || parsed < 1 || parsed > 1000 {
+				return fmt.Errorf("%s must be an integer between 1 and 1000", key)
+			}
+		case "PayPalRiskMaxUnverifiedUSD":
+			parsed, err := strconv.Atoi(trimmed)
+			if err != nil || parsed < 0 || parsed > PayPalMaxTopUpUSD {
+				return fmt.Errorf("%s must be an integer between 0 and %d", key, PayPalMaxTopUpUSD)
+			}
+		case "PayPalRiskAlertEmail":
+			if trimmed != "" && (!strings.Contains(trimmed, "@") || len(trimmed) > 191 || strings.ContainsAny(trimmed, "\r\n")) {
+				return fmt.Errorf("PayPalRiskAlertEmail must be a valid email address")
+			}
+		case "PayPalRiskBlockedCountries":
+			if len(trimmed) > 256 {
+				return fmt.Errorf("PayPalRiskBlockedCountries is too long")
+			}
 		}
 	}
 

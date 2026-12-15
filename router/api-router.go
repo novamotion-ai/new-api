@@ -237,6 +237,9 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/waffo-pancake/subscription-product", controller.CreateWaffoPancakeSubscriptionProduct)
 			optionRoute.GET("/waffo-pancake/subscription-product-options", controller.ListWaffoPancakeSubscriptionProductOptions)
 			optionRoute.POST("/paypal/save", controller.SavePayPal)
+			optionRoute.POST("/paypal/risk/test-alert", controller.TestPayPalRiskAlert)
+			optionRoute.GET("/paypal/risk/blacklist", controller.ListPayPalRiskBlacklist)
+			optionRoute.DELETE("/paypal/risk/blacklist/:id", controller.DeactivatePayPalRiskBlacklist)
 		}
 
 		// Custom OAuth provider management (root only)

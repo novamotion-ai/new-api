@@ -52,6 +52,7 @@ var (
 	ErrPayPalReviewRequired     = errors.New("paypal capture requires manual reconciliation")
 	ErrPayPalWebhookInvalid     = errors.New("paypal webhook signature verification failed")
 	ErrPayPalWebhookUnavailable = errors.New("paypal webhook verification endpoint unavailable")
+	ErrPayPalRiskBlocked        = errors.New("paypal order rejected by automated risk controls")
 )
 
 type PayPalAPIError struct {
@@ -112,9 +113,40 @@ type PayPalLink struct {
 	Method string `json:"method,omitempty"`
 }
 
+type PayPalAddress struct {
+	CountryCode string `json:"country_code,omitempty"`
+}
+
 type PayPalPayer struct {
-	EmailAddress string `json:"email_address,omitempty"`
-	PayerID      string `json:"payer_id,omitempty"`
+	EmailAddress string         `json:"email_address,omitempty"`
+	PayerID      string         `json:"payer_id,omitempty"`
+	Address      *PayPalAddress `json:"address,omitempty"`
+}
+
+type PayPalPaymentSource struct {
+	PayPal *struct {
+		EmailAddress  string         `json:"email_address,omitempty"`
+		AccountID     string         `json:"account_id,omitempty"`
+		AccountStatus string         `json:"account_status,omitempty"`
+		Address       *PayPalAddress `json:"address,omitempty"`
+	} `json:"paypal,omitempty"`
+	Card *struct {
+		Name           string         `json:"name,omitempty"`
+		LastDigits     string         `json:"last_digits,omitempty"`
+		Brand          string         `json:"brand,omitempty"`
+		Type           string         `json:"type,omitempty"`
+		BillingAddress *PayPalAddress `json:"billing_address,omitempty"`
+	} `json:"card,omitempty"`
+	Venmo *struct {
+		EmailAddress string         `json:"email_address,omitempty"`
+		AccountID    string         `json:"account_id,omitempty"`
+		Address      *PayPalAddress `json:"address,omitempty"`
+	} `json:"venmo,omitempty"`
+	ApplePay *struct {
+		Card *struct {
+			BillingAddress *PayPalAddress `json:"billing_address,omitempty"`
+		} `json:"card,omitempty"`
+	} `json:"apple_pay,omitempty"`
 }
 
 type PayPalOrderResponse struct {
@@ -123,7 +155,65 @@ type PayPalOrderResponse struct {
 	Intent        string               `json:"intent,omitempty"`
 	PurchaseUnits []PayPalPurchaseUnit `json:"purchase_units,omitempty"`
 	Payer         *PayPalPayer         `json:"payer,omitempty"`
+	PaymentSource *PayPalPaymentSource `json:"payment_source,omitempty"`
 	Links         []PayPalLink         `json:"links,omitempty"`
+}
+
+type PayPalPayerProfile struct {
+	PayerID       string
+	PayerEmail    string
+	CountryCode   string
+	AccountStatus string
+	FundingSource string
+}
+
+// ExtractPayPalPayerProfile normalizes payer identity, country, and verification metadata from a PayPal Orders v2 response.
+func ExtractPayPalPayerProfile(order *PayPalOrderResponse) PayPalPayerProfile {
+	var p PayPalPayerProfile
+	if order == nil {
+		return p
+	}
+	if order.PaymentSource != nil {
+		if ps := order.PaymentSource.PayPal; ps != nil {
+			p.FundingSource = "PAYPAL"
+			p.PayerID = strings.ToUpper(strings.TrimSpace(ps.AccountID))
+			p.PayerEmail = strings.ToLower(strings.TrimSpace(ps.EmailAddress))
+			p.AccountStatus = strings.ToUpper(strings.TrimSpace(ps.AccountStatus))
+			if ps.Address != nil {
+				p.CountryCode = strings.ToUpper(strings.TrimSpace(ps.Address.CountryCode))
+			}
+		} else if card := order.PaymentSource.Card; card != nil {
+			p.FundingSource = "CARD"
+			p.AccountStatus = "UNVERIFIED_CARD"
+			if card.BillingAddress != nil {
+				p.CountryCode = strings.ToUpper(strings.TrimSpace(card.BillingAddress.CountryCode))
+			}
+		} else if venmo := order.PaymentSource.Venmo; venmo != nil {
+			p.FundingSource = "VENMO"
+			p.PayerID = strings.ToUpper(strings.TrimSpace(venmo.AccountID))
+			p.PayerEmail = strings.ToLower(strings.TrimSpace(venmo.EmailAddress))
+			if venmo.Address != nil {
+				p.CountryCode = strings.ToUpper(strings.TrimSpace(venmo.Address.CountryCode))
+			}
+		} else if ap := order.PaymentSource.ApplePay; ap != nil {
+			p.FundingSource = "APPLE_PAY"
+			if ap.Card != nil && ap.Card.BillingAddress != nil {
+				p.CountryCode = strings.ToUpper(strings.TrimSpace(ap.Card.BillingAddress.CountryCode))
+			}
+		}
+	}
+	if order.Payer != nil {
+		if p.PayerID == "" {
+			p.PayerID = strings.ToUpper(strings.TrimSpace(order.Payer.PayerID))
+		}
+		if p.PayerEmail == "" {
+			p.PayerEmail = strings.ToLower(strings.TrimSpace(order.Payer.EmailAddress))
+		}
+		if p.CountryCode == "" && order.Payer.Address != nil {
+			p.CountryCode = strings.ToUpper(strings.TrimSpace(order.Payer.Address.CountryCode))
+		}
+	}
+	return p
 }
 
 type PayPalWebhookHeaders struct {
@@ -149,7 +239,10 @@ type PayPalVerifiedCaptureResult struct {
 	GrossCents    int64
 	Currency      string
 	MerchantID    string
+	PayerID       string
 	PayerEmail    string
+	PayerCountry  string
+	PayerStatus   string
 }
 
 type payPalTokenEntry struct {
@@ -707,10 +800,7 @@ func (c *PayPalClient) VerifyAuthoritativeCapture(ctx context.Context, cfg setti
 		return nil, fmt.Errorf("%w: gross cents got %d want %d", ErrPayPalReviewRequired, grossCents, local.QuotedAmountCents)
 	}
 
-	payerEmail := ""
-	if order.Payer != nil {
-		payerEmail = strings.TrimSpace(order.Payer.EmailAddress)
-	}
+	profile := ExtractPayPalPayerProfile(order)
 
 	res := &PayPalVerifiedCaptureResult{
 		OrderID:       order.ID,
@@ -719,7 +809,10 @@ func (c *PayPalClient) VerifyAuthoritativeCapture(ctx context.Context, cfg setti
 		GrossCents:    grossCents,
 		Currency:      capCurrency,
 		MerchantID:    merchantID,
-		PayerEmail:    payerEmail,
+		PayerID:       profile.PayerID,
+		PayerEmail:    profile.PayerEmail,
+		PayerCountry:  profile.CountryCode,
+		PayerStatus:   profile.AccountStatus,
 	}
 
 	switch res.CaptureStatus {

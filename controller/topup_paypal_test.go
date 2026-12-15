@@ -136,7 +136,17 @@ func newMockPayPalServer(t *testing.T) (*httptest.Server, *mockPayPalState) {
 					},
 				},
 				"payer": map[string]any{
+					"payer_id":      "MOCKPAYER_" + orderID,
 					"email_address": "buyer@example.com",
+					"address":       map[string]any{"country_code": "US"},
+				},
+				"payment_source": map[string]any{
+					"paypal": map[string]any{
+						"account_id":     "MOCKPAYER_" + orderID,
+						"email_address":  "buyer@example.com",
+						"account_status": "VERIFIED",
+						"address":        map[string]any{"country_code": "US"},
+					},
 				},
 				"links": []any{
 					map[string]any{
@@ -252,7 +262,7 @@ func setupPayPalTestEnv(t *testing.T) (*httptest.Server, *mockPayPalState, *mode
 	db := model.DB
 	model.LOG_DB = db
 	common.SetLogDatabaseType(common.MainDatabaseType())
-	if err := db.AutoMigrate(&model.User{}, &model.Option{}, &model.TopUp{}, &model.Log{}, &model.PayPalOrder{}, &model.PayPalWebhookEvent{}, &model.PayPalAdjustment{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.UserAccessToken{}, &model.Token{}, &model.Task{}, &model.Option{}, &model.TopUp{}, &model.Log{}, &model.PayPalOrder{}, &model.PayPalWebhookEvent{}, &model.PayPalAdjustment{}, &model.PayPalRiskBlacklist{}); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}
 	common.QuotaPerUnit = 500000
@@ -274,8 +284,26 @@ func setupPayPalTestEnv(t *testing.T) (*httptest.Server, *mockPayPalState, *mode
 	setting.ApplyPayPalOption("PayPalCurrency", "USD")
 	setting.ApplyPayPalOption("PayPalUnitPrice", "1")
 	setting.ApplyPayPalOption("PayPalMinTopUp", "25")
-	setting.ApplyPayPalOption("PayPalBrandName", "Nova Motion")
+	setting.ApplyPayPalOption("PayPalBrandName", "Example Gateway")
 	setting.ApplyPayPalOption("PayPalReturnUrl", "")
+	setting.ApplyPayPalOption("PayPalRiskEnabled", "true")
+	setting.ApplyPayPalOption("PayPalRiskTier0SingleUSD", "100")
+	setting.ApplyPayPalOption("PayPalRiskTier0DailyUSD", "100")
+	setting.ApplyPayPalOption("PayPalRiskTier0WeeklyUSD", "200")
+	setting.ApplyPayPalOption("PayPalRiskTier1SingleUSD", "500")
+	setting.ApplyPayPalOption("PayPalRiskTier1DailyUSD", "1000")
+	setting.ApplyPayPalOption("PayPalRiskTier1WeeklyUSD", "3000")
+	setting.ApplyPayPalOption("PayPalRiskTier2SingleUSD", "3000")
+	setting.ApplyPayPalOption("PayPalRiskTier2DailyUSD", "10000")
+	setting.ApplyPayPalOption("PayPalRiskTier2WeeklyUSD", "25000")
+	setting.ApplyPayPalOption("PayPalRiskMaxAccountsPerPayer", "2")
+	setting.ApplyPayPalOption("PayPalRiskMaxUnverifiedUSD", "50")
+	setting.ApplyPayPalOption("PayPalRiskMaxPendingPerHour", "3")
+	setting.ApplyPayPalOption("PayPalRiskMaxDeclined24h", "3")
+	setting.ApplyPayPalOption("PayPalRiskMaxOrdersPerIP10m", "4")
+	setting.ApplyPayPalOption("PayPalRiskAutoBanOnDispute", "true")
+	setting.ApplyPayPalOption("PayPalRiskAlertEmail", "")
+	setting.ApplyPayPalOption("PayPalRiskBlockedCountries", "CU,IR,KP,SY,RU,BY")
 	setting.ApplyPayPalOption("PayPalEnabled", "true")
 
 	srv, st := newMockPayPalServer(t)
