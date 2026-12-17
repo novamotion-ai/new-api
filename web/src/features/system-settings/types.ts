@@ -371,6 +371,12 @@ export type BillingSettings = {
   OceanpaymentAccount: string
   OceanpaymentTerminal: string
   OceanpaymentSecureCodeSecret: string
+  OceanpaymentApplePayEnabled: boolean
+  OceanpaymentApplePayTerminal: string
+  OceanpaymentApplePaySecureCodeSecret: string
+  OceanpaymentGooglePayEnabled: boolean
+  OceanpaymentGooglePayTerminal: string
+  OceanpaymentGooglePaySecureCodeSecret: string
   OceanpaymentCurrency: string
   OceanpaymentUnitPrice: number
   OceanpaymentMinTopUp: number

@@ -149,7 +149,7 @@ func isPayPalTopUpEnabled() bool {
 
 func isOceanpaymentWebhookConfigured() bool {
 	cfg := setting.GetOceanpaymentConfigSnapshot()
-	return cfg.Account != "" && cfg.Terminal != "" && cfg.SecureCode != ""
+	return cfg.Account != "" && cfg.HasAnyConfiguredTerminal()
 }
 
 func isOceanpaymentTopUpEnabled() bool {
@@ -157,8 +157,28 @@ func isOceanpaymentTopUpEnabled() bool {
 		return false
 	}
 	cfg := setting.GetOceanpaymentConfigSnapshot()
-	if !cfg.Enabled {
+	return cfg.Enabled && cfg.Account != "" && cfg.Terminal != "" && cfg.SecureCode != ""
+}
+
+func isOceanpaymentApplePayTopUpEnabled() bool {
+	if !isPaymentComplianceConfirmed() {
 		return false
 	}
-	return isOceanpaymentWebhookConfigured()
+	cfg := setting.GetOceanpaymentConfigSnapshot()
+	return cfg.ApplePayEnabled && cfg.Account != "" && cfg.ApplePayTerminal != "" && cfg.ApplePaySecureCode != ""
+}
+
+func isOceanpaymentGooglePayTopUpEnabled() bool {
+	if !isPaymentComplianceConfirmed() {
+		return false
+	}
+	cfg := setting.GetOceanpaymentConfigSnapshot()
+	return cfg.GooglePayEnabled && cfg.Account != "" && cfg.GooglePayTerminal != "" && cfg.GooglePaySecureCode != ""
+}
+
+func isOceanpaymentAnyTopUpEnabled() bool {
+	if !isPaymentComplianceConfirmed() {
+		return false
+	}
+	return setting.GetOceanpaymentConfigSnapshot().HasAnyEnabledTerminal()
 }

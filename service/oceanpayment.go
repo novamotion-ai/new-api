@@ -35,7 +35,9 @@ const (
 	oceanpaymentLiveQueryBaseURL    = "https://query.oceanpayment.com"
 	oceanpaymentSandboxQueryBaseURL = "https://test-query.oceanpayment.com"
 
-	oceanpaymentMethodCreditCard = "Credit Card"
+	OceanpaymentMethodCreditCard = "Credit Card"
+	OceanpaymentMethodApplePay   = "ApplePay"
+	OceanpaymentMethodGooglePay  = "GooglePay"
 	oceanpaymentMaxRespBytes     = 512 << 10 // 512 KiB
 )
 
@@ -278,6 +280,7 @@ func IsTrustedOceanpaymentPayURL(raw string, sandbox bool) bool {
 
 // OceanpaymentSendTradeRequest contains sanitized parameters submitted to /gateway/service/sendTrade.
 type OceanpaymentSendTradeRequest struct {
+	Methods          string // "Credit Card" (default), "ApplePay", or "GooglePay"
 	OrderNumber      string
 	OrderCurrency    string
 	OrderAmount      string
@@ -541,7 +544,11 @@ func (c *OceanpaymentClient) SendTrade(ctx context.Context, cfg setting.Oceanpay
 	if noticeURL != "" {
 		form.Set("noticeUrl", noticeURL)
 	}
-	form.Set("methods", oceanpaymentMethodCreditCard)
+	methods := strings.TrimSpace(req.Methods)
+	if methods == "" {
+		methods = OceanpaymentMethodCreditCard
+	}
+	form.Set("methods", methods)
 	form.Set("order_number", orderNo)
 	form.Set("order_currency", currency)
 	form.Set("order_amount", amount)

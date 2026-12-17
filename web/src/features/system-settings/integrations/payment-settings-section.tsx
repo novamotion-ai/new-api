@@ -218,6 +218,12 @@ const paymentSchema = z.object({
   OceanpaymentAccount: z.string(),
   OceanpaymentTerminal: z.string(),
   OceanpaymentSecureCodeSecret: z.string(),
+  OceanpaymentApplePayEnabled: z.boolean(),
+  OceanpaymentApplePayTerminal: z.string(),
+  OceanpaymentApplePaySecureCodeSecret: z.string(),
+  OceanpaymentGooglePayEnabled: z.boolean(),
+  OceanpaymentGooglePayTerminal: z.string(),
+  OceanpaymentGooglePaySecureCodeSecret: z.string(),
   OceanpaymentCurrency: z.string(),
   OceanpaymentUnitPrice: z.coerce.number().min(0.01),
   OceanpaymentMinTopUp: z.coerce.number().min(1),
@@ -566,6 +572,14 @@ export function PaymentSettingsSection({
       OceanpaymentAccount: values.OceanpaymentAccount.trim(),
       OceanpaymentTerminal: values.OceanpaymentTerminal.trim(),
       OceanpaymentSecureCodeSecret: values.OceanpaymentSecureCodeSecret.trim(),
+      OceanpaymentApplePayEnabled: values.OceanpaymentApplePayEnabled,
+      OceanpaymentApplePayTerminal: values.OceanpaymentApplePayTerminal.trim(),
+      OceanpaymentApplePaySecureCodeSecret:
+        values.OceanpaymentApplePaySecureCodeSecret.trim(),
+      OceanpaymentGooglePayEnabled: values.OceanpaymentGooglePayEnabled,
+      OceanpaymentGooglePayTerminal: values.OceanpaymentGooglePayTerminal.trim(),
+      OceanpaymentGooglePaySecureCodeSecret:
+        values.OceanpaymentGooglePaySecureCodeSecret.trim(),
       OceanpaymentCurrency: values.OceanpaymentCurrency.trim() || 'USD',
       OceanpaymentUnitPrice: values.OceanpaymentUnitPrice,
       OceanpaymentMinTopUp: Math.floor(values.OceanpaymentMinTopUp),
@@ -646,6 +660,18 @@ export function PaymentSettingsSection({
       OceanpaymentTerminal: initialRef.current.OceanpaymentTerminal.trim(),
       OceanpaymentSecureCodeSecret:
         initialRef.current.OceanpaymentSecureCodeSecret.trim(),
+      OceanpaymentApplePayEnabled:
+        initialRef.current.OceanpaymentApplePayEnabled,
+      OceanpaymentApplePayTerminal:
+        initialRef.current.OceanpaymentApplePayTerminal.trim(),
+      OceanpaymentApplePaySecureCodeSecret:
+        initialRef.current.OceanpaymentApplePaySecureCodeSecret.trim(),
+      OceanpaymentGooglePayEnabled:
+        initialRef.current.OceanpaymentGooglePayEnabled,
+      OceanpaymentGooglePayTerminal:
+        initialRef.current.OceanpaymentGooglePayTerminal.trim(),
+      OceanpaymentGooglePaySecureCodeSecret:
+        initialRef.current.OceanpaymentGooglePaySecureCodeSecret.trim(),
       OceanpaymentCurrency:
         initialRef.current.OceanpaymentCurrency.trim() || 'USD',
       OceanpaymentUnitPrice: initialRef.current.OceanpaymentUnitPrice,
@@ -908,6 +934,16 @@ export function PaymentSettingsSection({
       sanitized.OceanpaymentAccount !== initial.OceanpaymentAccount ||
       sanitized.OceanpaymentTerminal !== initial.OceanpaymentTerminal ||
       sanitized.OceanpaymentSecureCodeSecret.length > 0 ||
+      sanitized.OceanpaymentApplePayEnabled !==
+        initial.OceanpaymentApplePayEnabled ||
+      sanitized.OceanpaymentApplePayTerminal !==
+        initial.OceanpaymentApplePayTerminal ||
+      sanitized.OceanpaymentApplePaySecureCodeSecret.length > 0 ||
+      sanitized.OceanpaymentGooglePayEnabled !==
+        initial.OceanpaymentGooglePayEnabled ||
+      sanitized.OceanpaymentGooglePayTerminal !==
+        initial.OceanpaymentGooglePayTerminal ||
+      sanitized.OceanpaymentGooglePaySecureCodeSecret.length > 0 ||
       sanitized.OceanpaymentCurrency !== initial.OceanpaymentCurrency ||
       sanitized.OceanpaymentUnitPrice !== initial.OceanpaymentUnitPrice ||
       sanitized.OceanpaymentMinTopUp !== initial.OceanpaymentMinTopUp ||
@@ -980,6 +1016,13 @@ export function PaymentSettingsSection({
           account: sanitized.OceanpaymentAccount,
           terminal: sanitized.OceanpaymentTerminal,
           secure_code: sanitized.OceanpaymentSecureCodeSecret,
+          apple_pay_enabled: sanitized.OceanpaymentApplePayEnabled,
+          apple_pay_terminal: sanitized.OceanpaymentApplePayTerminal,
+          apple_pay_secure_code: sanitized.OceanpaymentApplePaySecureCodeSecret,
+          google_pay_enabled: sanitized.OceanpaymentGooglePayEnabled,
+          google_pay_terminal: sanitized.OceanpaymentGooglePayTerminal,
+          google_pay_secure_code:
+            sanitized.OceanpaymentGooglePaySecureCodeSecret,
           currency: sanitized.OceanpaymentCurrency,
           unit_price: sanitized.OceanpaymentUnitPrice,
           min_topup: sanitized.OceanpaymentMinTopUp,
@@ -990,6 +1033,8 @@ export function PaymentSettingsSection({
         })
         if (body?.message === 'success') {
           setOceanpaymentValue('OceanpaymentSecureCodeSecret', '')
+          setOceanpaymentValue('OceanpaymentApplePaySecureCodeSecret', '')
+          setOceanpaymentValue('OceanpaymentGooglePaySecureCodeSecret', '')
           queryClient.invalidateQueries({ queryKey: ['system-options'] })
           toast.success(t('Oceanpayment settings saved'))
         } else {
@@ -1115,6 +1160,17 @@ export function PaymentSettingsSection({
     OceanpaymentTerminal: currentFormValues.OceanpaymentTerminal,
     OceanpaymentSecureCodeSecret:
       currentFormValues.OceanpaymentSecureCodeSecret,
+    OceanpaymentApplePayEnabled: currentFormValues.OceanpaymentApplePayEnabled,
+    OceanpaymentApplePayTerminal:
+      currentFormValues.OceanpaymentApplePayTerminal,
+    OceanpaymentApplePaySecureCodeSecret:
+      currentFormValues.OceanpaymentApplePaySecureCodeSecret,
+    OceanpaymentGooglePayEnabled:
+      currentFormValues.OceanpaymentGooglePayEnabled,
+    OceanpaymentGooglePayTerminal:
+      currentFormValues.OceanpaymentGooglePayTerminal,
+    OceanpaymentGooglePaySecureCodeSecret:
+      currentFormValues.OceanpaymentGooglePaySecureCodeSecret,
     OceanpaymentCurrency: currentFormValues.OceanpaymentCurrency,
     OceanpaymentUnitPrice: currentFormValues.OceanpaymentUnitPrice,
     OceanpaymentMinTopUp: currentFormValues.OceanpaymentMinTopUp,

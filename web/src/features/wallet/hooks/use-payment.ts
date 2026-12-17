@@ -85,7 +85,10 @@ export async function requestPaymentAmount(
     calculator = calculators.waffoPancake
   }
 
-  const response = await calculator({ amount: topupAmount })
+  const req: AmountRequest = isOceanpaymentPayment(paymentType)
+    ? { amount: topupAmount, payment_method: paymentType }
+    : { amount: topupAmount }
+  const response = await calculator(req)
   if (!isApiSuccess(response) || !response.data) {
     return 0
   }

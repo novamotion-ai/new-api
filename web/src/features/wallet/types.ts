@@ -211,8 +211,12 @@ export interface TopupInfo {
   paypal_max_topup?: number
   /** Settlement currency for PayPal (USD) */
   paypal_currency?: string
-  /** Whether Oceanpayment credit card topup is enabled */
+  /** Whether any Oceanpayment hosted checkout method is enabled */
   enable_oceanpayment_topup?: boolean
+  /** Whether Oceanpayment Apple Pay is enabled */
+  enable_oceanpayment_applepay_topup?: boolean
+  /** Whether Oceanpayment Google Pay is enabled */
+  enable_oceanpayment_googlepay_topup?: boolean
   /** Minimum topup amount for Oceanpayment (USD) */
   oceanpayment_min_topup?: number
   /** Maximum topup amount for Oceanpayment (USD) */
@@ -314,6 +318,8 @@ export interface OceanpaymentBillingInfo {
 export interface OceanpaymentPaymentRequest {
   /** Topup face amount in whole USD */
   amount: number
+  /** Oceanpayment method type: oceanpayment (Credit Card), oceanpayment_applepay, or oceanpayment_googlepay */
+  payment_method?: string
   /** Client-generated attempt idempotency key */
   attempt_key?: string
   /** Expected total USD cents shown in confirmation modal */
@@ -333,6 +339,8 @@ export interface OceanpaymentPaymentRequest {
 export interface AmountRequest {
   /** Topup amount to calculate */
   amount: number
+  /** Optional payment method discriminator for multi-terminal gateways */
+  payment_method?: string
 }
 
 /**

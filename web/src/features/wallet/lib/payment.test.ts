@@ -211,4 +211,35 @@ describe('payment dispatch', () => {
     expect(success).toBe(true)
     expect(calls).toEqual(['oceanpayment:75'])
   })
+
+  test('dispatches Oceanpayment Apple Pay and Google Pay methods to the Oceanpayment processor', async () => {
+    const calls: string[] = []
+    for (const method of [
+      {
+        name: 'Apple Pay',
+        type: PAYMENT_TYPES.OCEANPAYMENT_APPLEPAY,
+        provider: 'oceanpayment',
+      },
+      {
+        name: 'Google Pay',
+        type: PAYMENT_TYPES.OCEANPAYMENT_GOOGLEPAY,
+        provider: 'oceanpayment',
+      },
+    ]) {
+      const ok = await dispatchSelectedPayment(method, 30, null, {
+        regular: async () => false,
+        waffo: async () => false,
+        waffoPancake: async () => false,
+        oceanpayment: async (amount) => {
+          calls.push(`${method.type}:${amount}`)
+          return true
+        },
+      })
+      expect(ok).toBe(true)
+    }
+    expect(calls).toEqual([
+      'oceanpayment_applepay:30',
+      'oceanpayment_googlepay:30',
+    ])
+  })
 })

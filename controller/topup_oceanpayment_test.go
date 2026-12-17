@@ -757,3 +757,223 @@ func TestOceanpaymentAdminReconcileAndSecretRedaction(t *testing.T) {
 		t.Fatalf("SECURITY FAILURE: OceanpaymentSecureCodeSecret leaked in GET /api/option/!")
 	}
 }
+
+func TestOceanpaymentMultiTerminalApplePayAndGooglePay(t *testing.T) {
+	_, _, u, _ := setupOceanpaymentTestEnv(t)
+	t.Cleanup(func() {
+		setting.ApplyOceanpaymentOptionsBulk(map[string]string{
+			"OceanpaymentApplePayEnabled":           "false",
+			"OceanpaymentApplePayTerminal":          "",
+			"OceanpaymentApplePaySecureCodeSecret":  "",
+			"OceanpaymentGooglePayEnabled":          "false",
+			"OceanpaymentGooglePayTerminal":         "",
+			"OceanpaymentGooglePaySecureCodeSecret": "",
+		})
+	})
+
+	appleSecret := "apple_pay_test_secret_1234567890abcdef1234567890abcdef12345678"
+	googleSecret := "google_pay_test_secret_abcdef1234567890abcdef1234567890abcdef12"
+
+	// Duplicate terminal IDs across Card / Apple Pay / Google Pay must be rejected
+	if err := setting.ValidateOceanpaymentOptionSet(map[string]string{
+		"OceanpaymentApplePayEnabled":          "true",
+		"OceanpaymentApplePayTerminal":         "99514901", // clashes with Credit Card terminal
+		"OceanpaymentApplePaySecureCodeSecret": appleSecret,
+	}); err == nil {
+		t.Fatalf("expected duplicate terminal validation error")
+	}
+
+	setting.ApplyOceanpaymentOptionsBulk(map[string]string{
+		"OceanpaymentApplePayEnabled":           "true",
+		"OceanpaymentApplePayTerminal":          "99514903",
+		"OceanpaymentApplePaySecureCodeSecret":  appleSecret,
+		"OceanpaymentGooglePayEnabled":          "true",
+		"OceanpaymentGooglePayTerminal":         "99514904",
+		"OceanpaymentGooglePaySecureCodeSecret": googleSecret,
+	})
+	common.OptionMap["OceanpaymentApplePaySecureCodeSecret"] = appleSecret
+	common.OptionMap["OceanpaymentGooglePaySecureCodeSecret"] = googleSecret
+
+	var seenMethods []string
+	var seenTerminals []string
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		term := r.FormValue("terminal")
+		method := r.FormValue("methods")
+		seenMethods = append(seenMethods, method)
+		seenTerminals = append(seenTerminals, term)
+
+		sec := testOceanpaymentSecret
+		switch term {
+		case "99514903":
+			sec = appleSecret
+		case "99514904":
+			sec = googleSecret
+		}
+
+		orderNo := r.FormValue("order_number")
+		curr := r.FormValue("order_currency")
+		amt := r.FormValue("order_amount")
+		notes := r.FormValue("order_notes")
+		pid := "OP_" + term + "_" + orderNo
+		payURL := "https://secure.oceanpayment.com/gateway/service/redirect?pay_id=" + pid
+		respObj := &service.OceanpaymentSendTradeXML{
+			Account:       "995149",
+			Terminal:      term,
+			OrderNumber:   orderNo,
+			OrderCurrency: curr,
+			OrderAmount:   amt,
+			OrderNotes:    notes,
+			PaymentID:     pid,
+			PayURL:        payURL,
+			PayResults:    "1",
+			PayDetails:    "0000:Success",
+		}
+		respObj.SignValue = service.SignOceanpaymentSendTradeResponse(respObj, sec)
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(fmt.Sprintf(`<respon>
+<account>%s</account><terminal>%s</terminal><signValue>%s</signValue>
+<order_number>%s</order_number><order_currency>%s</order_currency><order_amount>%s</order_amount>
+<order_notes>%s</order_notes><payment_id>%s</payment_id><pay_url>%s</pay_url>
+<pay_results>1</pay_results><pay_details>0000:Success</pay_details>
+</respon>`, respObj.Account, respObj.Terminal, respObj.SignValue, respObj.OrderNumber, respObj.OrderCurrency, respObj.OrderAmount, respObj.OrderNotes, respObj.PaymentID, respObj.PayURL)))
+	}))
+	defer mockServer.Close()
+
+	SetOceanpaymentClientForTest(&service.OceanpaymentClient{
+		HTTPClient:       mockServer.Client(),
+		TestTradeBaseURL: mockServer.URL,
+	})
+	defer SetOceanpaymentClientForTest(nil)
+
+	// 1. Create Apple Pay checkout
+	bodyApple, _ := json.Marshal(OceanpaymentCreateRequest{
+		Amount:           25,
+		PaymentMethod:    model.PaymentMethodOceanpaymentApplePay,
+		AttemptKey:       "multi-apple-1",
+		BillingFirstName: "Ada",
+		BillingLastName:  "Lovelace",
+		BillingEmail:     "multi@example.com",
+		BillingCountry:   "US",
+		BillingState:     "CA",
+	})
+	wApple := httptest.NewRecorder()
+	cApple, _ := gin.CreateTestContext(wApple)
+	cApple.Set("id", u.Id)
+	cApple.Request = httptest.NewRequest(http.MethodPost, "/api/user/oceanpayment/pay", bytes.NewReader(bodyApple))
+	cApple.Request.Header.Set("Content-Type", "application/json")
+	RequestOceanpaymentPay(cApple)
+	if wApple.Code != http.StatusOK {
+		t.Fatalf("Apple Pay create failed: %d %s", wApple.Code, wApple.Body.String())
+	}
+	var appleResp struct {
+		Message string `json:"message"`
+		Data    struct {
+			TradeNo   string `json:"trade_no"`
+			PaymentID string `json:"payment_id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wApple.Body.Bytes(), &appleResp)
+	if appleResp.Message != "success" || appleResp.Data.TradeNo == "" {
+		t.Fatalf("unexpected Apple Pay create response: %s", wApple.Body.String())
+	}
+
+	// 2. Create Google Pay checkout
+	bodyGoogle, _ := json.Marshal(OceanpaymentCreateRequest{
+		Amount:           25,
+		PaymentMethod:    model.PaymentMethodOceanpaymentGooglePay,
+		AttemptKey:       "multi-google-1",
+		BillingFirstName: "Ada",
+		BillingLastName:  "Lovelace",
+		BillingEmail:     "multi@example.com",
+		BillingCountry:   "US",
+		BillingState:     "CA",
+	})
+	wGoogle := httptest.NewRecorder()
+	cGoogle, _ := gin.CreateTestContext(wGoogle)
+	cGoogle.Set("id", u.Id)
+	cGoogle.Request = httptest.NewRequest(http.MethodPost, "/api/user/oceanpayment/pay", bytes.NewReader(bodyGoogle))
+	cGoogle.Request.Header.Set("Content-Type", "application/json")
+	RequestOceanpaymentPay(cGoogle)
+	if wGoogle.Code != http.StatusOK {
+		t.Fatalf("Google Pay create failed: %d %s", wGoogle.Code, wGoogle.Body.String())
+	}
+	var googleResp struct {
+		Message string `json:"message"`
+		Data    struct {
+			TradeNo   string `json:"trade_no"`
+			PaymentID string `json:"payment_id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(wGoogle.Body.Bytes(), &googleResp)
+	if googleResp.Message != "success" || googleResp.Data.TradeNo == "" {
+		t.Fatalf("unexpected Google Pay create response: %s", wGoogle.Body.String())
+	}
+
+	if len(seenMethods) != 2 || seenMethods[0] != "ApplePay" || seenMethods[1] != "GooglePay" {
+		t.Fatalf("expected methods [ApplePay, GooglePay], got %v", seenMethods)
+	}
+	if len(seenTerminals) != 2 || seenTerminals[0] != "99514903" || seenTerminals[1] != "99514904" {
+		t.Fatalf("expected terminals [99514903, 99514904], got %v", seenTerminals)
+	}
+
+	// 3. Cross-terminal webhook isolation: signing Apple Pay order with Credit Card secret MUST return 401
+	badAppleNotice := &service.OceanpaymentTransactionNotification{
+		Account: "995149", Terminal: "99514903", OrderNumber: appleResp.Data.TradeNo,
+		OrderCurrency: "USD", OrderAmount: "25.00", OrderNotes: fmt.Sprintf("uid:%d", u.Id),
+		CardNumber: "411111***1111", PaymentID: appleResp.Data.PaymentID, PaymentAuthType: "0",
+		PaymentStatus: "1", PaymentDetails: "80000:Approved",
+	}
+	badSig := service.SignOceanpaymentTransactionCallback(badAppleNotice, testOceanpaymentSecret) // WRONG secret!
+	badXML := fmt.Sprintf(`<response><notice_type>transaction</notice_type><account>995149</account><terminal>99514903</terminal><signValue>%s</signValue><methods>ApplePay</methods><order_number>%s</order_number><order_currency>USD</order_currency><order_amount>25.00</order_amount><order_notes>uid:%d</order_notes><card_number>411111***1111</card_number><card_type>Visa</card_type><card_country>US</card_country><payment_country>US</payment_country><payment_id>%s</payment_id><payment_authType>0</payment_authType><payment_status>1</payment_status><payment_details>80000:Approved</payment_details><payment_risk></payment_risk></response>`,
+		badSig, appleResp.Data.TradeNo, u.Id, appleResp.Data.PaymentID)
+	wCross := postOceanpaymentWebhook(t, badXML, "52.77.42.94")
+	if wCross.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when Apple Pay webhook signed with Credit Card secret, got %d", wCross.Code)
+	}
+
+	// 4. Correctly signed Apple Pay webhook settles cleanly
+	goodAppleSig := service.SignOceanpaymentTransactionCallback(badAppleNotice, appleSecret)
+	goodAppleXML := strings.Replace(badXML, badSig, goodAppleSig, 1)
+	wGoodApple := postOceanpaymentWebhook(t, goodAppleXML, "52.77.42.94")
+	if wGoodApple.Code != http.StatusOK || wGoodApple.Body.String() != "receive-ok" {
+		t.Fatalf("expected receive-ok on Apple Pay webhook, got %d %q", wGoodApple.Code, wGoodApple.Body.String())
+	}
+
+	// 5. Correctly signed Google Pay webhook settles cleanly
+	goodGoogleNotice := &service.OceanpaymentTransactionNotification{
+		Account: "995149", Terminal: "99514904", OrderNumber: googleResp.Data.TradeNo,
+		OrderCurrency: "USD", OrderAmount: "25.00", OrderNotes: fmt.Sprintf("uid:%d", u.Id),
+		CardNumber: "555555***4444", PaymentID: googleResp.Data.PaymentID, PaymentAuthType: "0",
+		PaymentStatus: "1", PaymentDetails: "80000:Approved",
+	}
+	goodGoogleSig := service.SignOceanpaymentTransactionCallback(goodGoogleNotice, googleSecret)
+	goodGoogleXML := fmt.Sprintf(`<response><notice_type>transaction</notice_type><account>995149</account><terminal>99514904</terminal><signValue>%s</signValue><methods>GooglePay</methods><order_number>%s</order_number><order_currency>USD</order_currency><order_amount>25.00</order_amount><order_notes>uid:%d</order_notes><card_number>555555***4444</card_number><card_type>MasterCard</card_type><card_country>US</card_country><payment_country>US</payment_country><payment_id>%s</payment_id><payment_authType>0</payment_authType><payment_status>1</payment_status><payment_details>80000:Approved</payment_details><payment_risk></payment_risk></response>`,
+		goodGoogleSig, googleResp.Data.TradeNo, u.Id, googleResp.Data.PaymentID)
+	wGoodGoogle := postOceanpaymentWebhook(t, goodGoogleXML, "52.77.42.94")
+	if wGoodGoogle.Code != http.StatusOK || wGoodGoogle.Body.String() != "receive-ok" {
+		t.Fatalf("expected receive-ok on Google Pay webhook, got %d %q", wGoodGoogle.Code, wGoodGoogle.Body.String())
+	}
+
+	var refreshed model.User
+	_ = model.DB.First(&refreshed, u.Id).Error
+	expectedQuota := int(50 * common.QuotaPerUnit)
+	if refreshed.Quota != expectedQuota {
+		t.Fatalf("expected combined Apple Pay + Google Pay quota=%d, got %d", expectedQuota, refreshed.Quota)
+	}
+
+	// 6. Verify ALL THREE Oceanpayment *Secret keys are stripped from GET /api/option/
+	wOpt := httptest.NewRecorder()
+	cOpt, _ := gin.CreateTestContext(wOpt)
+	cOpt.Request = httptest.NewRequest(http.MethodGet, "/api/option/", nil)
+	GetOptions(cOpt)
+	optBody := wOpt.Body.String()
+	for _, needle := range []string{
+		testOceanpaymentSecret, appleSecret, googleSecret,
+		"OceanpaymentSecureCodeSecret", "OceanpaymentApplePaySecureCodeSecret", "OceanpaymentGooglePaySecureCodeSecret",
+	} {
+		if strings.Contains(optBody, needle) {
+			t.Fatalf("SECURITY FAILURE: secret %q leaked in GET /api/option/!", needle)
+		}
+	}
+}

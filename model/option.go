@@ -162,6 +162,12 @@ func InitOptionMap() {
 	common.OptionMap["OceanpaymentAccount"] = setting.OceanpaymentAccount
 	common.OptionMap["OceanpaymentTerminal"] = setting.OceanpaymentTerminal
 	common.OptionMap["OceanpaymentSecureCodeSecret"] = setting.OceanpaymentSecureCodeSecret
+	common.OptionMap["OceanpaymentApplePayEnabled"] = strconv.FormatBool(setting.OceanpaymentApplePayEnabled)
+	common.OptionMap["OceanpaymentApplePayTerminal"] = setting.OceanpaymentApplePayTerminal
+	common.OptionMap["OceanpaymentApplePaySecureCodeSecret"] = setting.OceanpaymentApplePaySecureCodeSecret
+	common.OptionMap["OceanpaymentGooglePayEnabled"] = strconv.FormatBool(setting.OceanpaymentGooglePayEnabled)
+	common.OptionMap["OceanpaymentGooglePayTerminal"] = setting.OceanpaymentGooglePayTerminal
+	common.OptionMap["OceanpaymentGooglePaySecureCodeSecret"] = setting.OceanpaymentGooglePaySecureCodeSecret
 	common.OptionMap["OceanpaymentCurrency"] = setting.OceanpaymentCurrency
 	common.OptionMap["OceanpaymentUnitPrice"] = strconv.FormatFloat(setting.OceanpaymentUnitPrice, 'f', -1, 64)
 	common.OptionMap["OceanpaymentMinTopUp"] = strconv.Itoa(setting.OceanpaymentMinTopUp)
@@ -701,6 +707,8 @@ func updateOptionMap(key string, value string) (err error) {
 		setting.ApplyPayPalOption(key, value)
 	case "OceanpaymentEnabled", "OceanpaymentSandbox", "OceanpaymentAccount",
 		"OceanpaymentTerminal", "OceanpaymentSecureCodeSecret",
+		"OceanpaymentApplePayEnabled", "OceanpaymentApplePayTerminal", "OceanpaymentApplePaySecureCodeSecret",
+		"OceanpaymentGooglePayEnabled", "OceanpaymentGooglePayTerminal", "OceanpaymentGooglePaySecureCodeSecret",
 		"OceanpaymentCurrency", "OceanpaymentUnitPrice", "OceanpaymentMinTopUp",
 		"OceanpaymentProductName", "OceanpaymentReturnUrl", "OceanpaymentNoticeUrl",
 		"OceanpaymentEnforceWebhookIP":

@@ -53,11 +53,13 @@ func SetOceanpaymentClientForTest(c *service.OceanpaymentClient) {
 }
 
 type OceanpaymentAmountRequest struct {
-	Amount int64 `json:"amount"`
+	Amount        int64  `json:"amount"`
+	PaymentMethod string `json:"payment_method,omitempty"`
 }
 
 type OceanpaymentCreateRequest struct {
 	Amount           int64   `json:"amount"`
+	PaymentMethod    string  `json:"payment_method,omitempty"`
 	AttemptKey       string  `json:"attempt_key,omitempty"`
 	ExpectedCents    *int64  `json:"expected_cents,omitempty"`
 	ExpectedAmount   *string `json:"expected_amount,omitempty"`
@@ -73,19 +75,27 @@ type OceanpaymentCreateRequest struct {
 }
 
 type SaveOceanpaymentConfigRequest struct {
-	Enabled          bool    `json:"enabled"`
-	Sandbox          bool    `json:"sandbox"`
-	Account          string  `json:"account"`
-	Terminal         string  `json:"terminal"`
-	SecureCode       string  `json:"secure_code"`
-	ClearSecret      bool    `json:"clear_secret,omitempty"`
-	Currency         string  `json:"currency"`
-	UnitPrice        float64 `json:"unit_price"`
-	MinTopUp         int     `json:"min_topup"`
-	ProductName      string  `json:"product_name"`
-	ReturnUrl        string  `json:"return_url"`
-	NoticeUrl        string  `json:"notice_url"`
-	EnforceWebhookIP bool    `json:"enforce_webhook_ip"`
+	Enabled             bool    `json:"enabled"`
+	Sandbox             bool    `json:"sandbox"`
+	Account             string  `json:"account"`
+	Terminal            string  `json:"terminal"`
+	SecureCode          string  `json:"secure_code"`
+	ClearSecret         bool    `json:"clear_secret,omitempty"`
+	ApplePayEnabled     *bool   `json:"apple_pay_enabled,omitempty"`
+	ApplePayTerminal    *string `json:"apple_pay_terminal,omitempty"`
+	ApplePaySecureCode  string  `json:"apple_pay_secure_code,omitempty"`
+	ClearApplePaySecret bool    `json:"clear_apple_pay_secret,omitempty"`
+	GooglePayEnabled    *bool   `json:"google_pay_enabled,omitempty"`
+	GooglePayTerminal   *string `json:"google_pay_terminal,omitempty"`
+	GooglePaySecureCode string  `json:"google_pay_secure_code,omitempty"`
+	ClearGooglePaySecret bool   `json:"clear_google_pay_secret,omitempty"`
+	Currency            string  `json:"currency"`
+	UnitPrice           float64 `json:"unit_price"`
+	MinTopUp            int     `json:"min_topup"`
+	ProductName         string  `json:"product_name"`
+	ReturnUrl           string  `json:"return_url"`
+	NoticeUrl           string  `json:"notice_url"`
+	EnforceWebhookIP    bool    `json:"enforce_webhook_ip"`
 }
 
 type oceanpaymentQuote struct {
@@ -247,9 +257,9 @@ func isPlausibleEmail(email string) bool {
 	return strings.Contains(domain, ".") && !strings.ContainsAny(email, " \t\r\n")
 }
 
-// RequestOceanpaymentAmount returns the exact USD charge for a whole-USD credit card top-up and shared risk tier metadata.
+// RequestOceanpaymentAmount returns the exact USD charge for a whole-USD Oceanpayment top-up (Card / Apple Pay / Google Pay) and shared risk tier metadata.
 func RequestOceanpaymentAmount(c *gin.Context) {
-	if !isOceanpaymentTopUpEnabled() {
+	if !isOceanpaymentAnyTopUpEnabled() {
 		paymentError(c, common.NewMessage("Credit card payment is not enabled"))
 		return
 	}
@@ -258,13 +268,26 @@ func RequestOceanpaymentAmount(c *gin.Context) {
 		paymentError(c, common.NewMessage("Invalid parameters"))
 		return
 	}
+	opCfg := setting.GetOceanpaymentConfigSnapshot()
+	channelLabel := "credit card"
+	if strings.TrimSpace(req.PaymentMethod) != "" {
+		termCfg, ok := opCfg.ResolvePaymentMethod(req.PaymentMethod)
+		if !ok || !termCfg.Enabled || opCfg.Account == "" || termCfg.Terminal == "" || termCfg.SecureCode == "" {
+			paymentError(c, common.NewMessage("Selected payment method is not enabled"))
+			return
+		}
+		if termCfg.PaymentMethod == model.PaymentMethodOceanpaymentApplePay {
+			channelLabel = "Apple Pay"
+		} else if termCfg.PaymentMethod == model.PaymentMethodOceanpaymentGooglePay {
+			channelLabel = "Google Pay"
+		}
+	}
 	id := c.GetInt("id")
 	group, err := model.GetUserGroup(id, true)
 	if err != nil {
 		paymentError(c, common.NewMessage("Failed to get the user group"))
 		return
 	}
-	opCfg := setting.GetOceanpaymentConfigSnapshot()
 	quote, err := computeOceanpaymentQuote(req.Amount, group, opCfg)
 	if err != nil {
 		paymentError(c, err)
@@ -278,7 +301,7 @@ func RequestOceanpaymentAmount(c *gin.Context) {
 	riskCfg := setting.GetPayPalConfigSnapshot()
 	riskCfg.Environment = opCfg.Environment
 	clientIP := strings.ToLower(strings.TrimSpace(c.ClientIP()))
-	riskDecision, riskErr := evaluatePreOrderRiskWithChannel(id, quote.FaceAmountUSD, clientIP, riskCfg, false, "credit card")
+	riskDecision, riskErr := evaluatePreOrderRiskWithChannel(id, quote.FaceAmountUSD, clientIP, riskCfg, false, channelLabel)
 	if riskErr != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Oceanpayment pre-quote risk evaluation failed user_id=%d err=%q", id, riskErr.Error()))
 		paymentError(c, common.NewMessage("Unable to verify payment eligibility right now. Please try again shortly."))
@@ -308,7 +331,7 @@ func RequestOceanpaymentAmount(c *gin.Context) {
 // calls Oceanpayment's Hosted Checkout sendTrade S2S API, binds payment_id + pay_url, and returns pay_url.
 func RequestOceanpaymentPay(c *gin.Context) {
 	ctx := c.Request.Context()
-	if !isOceanpaymentTopUpEnabled() {
+	if !isOceanpaymentAnyTopUpEnabled() {
 		paymentError(c, common.NewMessage("Credit card payment is not enabled"))
 		return
 	}
@@ -330,6 +353,11 @@ func RequestOceanpaymentPay(c *gin.Context) {
 	}
 
 	opCfg := setting.GetOceanpaymentConfigSnapshot()
+	termCfg, termOK := opCfg.ResolvePaymentMethod(req.PaymentMethod)
+	if !termOK || !termCfg.Enabled || opCfg.Account == "" || termCfg.Terminal == "" || termCfg.SecureCode == "" {
+		paymentError(c, common.NewMessage("Selected payment method is not enabled"))
+		return
+	}
 	quote, err := computeOceanpaymentQuote(req.Amount, group, opCfg)
 	if err != nil {
 		paymentError(c, err)
@@ -420,7 +448,7 @@ func RequestOceanpaymentPay(c *gin.Context) {
 		AttemptKey:        attemptKeyPtr,
 		Environment:       opCfg.Environment,
 		Account:           opCfg.Account,
-		Terminal:          opCfg.Terminal,
+		Terminal:          termCfg.Terminal,
 		Currency:          quote.Currency,
 		FaceAmountUSD:     quote.FaceAmountUSD,
 		QuotedAmountCents: quote.GrossCents,
@@ -438,7 +466,7 @@ func RequestOceanpaymentPay(c *gin.Context) {
 		Amount:          quote.FaceAmountUSD,
 		Money:           decimal.New(quote.GrossCents, -2).InexactFloat64(),
 		TradeNo:         tradeNo,
-		PaymentMethod:   model.PaymentMethodOceanpayment,
+		PaymentMethod:   termCfg.PaymentMethod,
 		PaymentProvider: model.PaymentProviderOceanpayment,
 		CreateTime:      now,
 		Status:          common.TopUpStatusPending,
@@ -498,7 +526,8 @@ func RequestOceanpaymentPay(c *gin.Context) {
 		productName = setting.OceanpaymentDefaultProduct
 	}
 
-	respXML, sendErr := oceanpaymentClient.SendTrade(ctx, opCfg, service.OceanpaymentSendTradeRequest{
+	respXML, sendErr := oceanpaymentClient.SendTrade(ctx, opCfg.WithTerminal(termCfg), service.OceanpaymentSendTradeRequest{
+		Methods:          termCfg.GatewayMethod,
 		OrderNumber:      activeTradeNo,
 		OrderCurrency:    existing.Currency,
 		OrderAmount:      amountStr,
@@ -602,11 +631,11 @@ func OceanpaymentReturn(c *gin.Context) {
 	tradeNo := strings.TrimSpace(cb.OrderNumber)
 	uiStatus := "pending"
 
-	if opCfg.SecureCode != "" &&
+	termCfg, termOK := opCfg.ResolveTerminal(cb.Terminal)
+	if termOK &&
 		strings.TrimSpace(cb.Account) == opCfg.Account &&
-		strings.TrimSpace(cb.Terminal) == opCfg.Terminal &&
 		oceanpaymentTradeRe.MatchString(tradeNo) &&
-		service.VerifyOceanpaymentTransactionCallback(cb, opCfg.SecureCode) {
+		service.VerifyOceanpaymentTransactionCallback(cb, termCfg.SecureCode) {
 		switch strings.TrimSpace(cb.PaymentStatus) {
 		case "1":
 			// Check if authoritative S2S webhook already settled; otherwise tell UI to poll briefly.
@@ -689,13 +718,14 @@ func OceanpaymentWebhook(c *gin.Context) {
 func handleOceanpaymentTransactionWebhook(c *gin.Context, opCfg setting.OceanpaymentConfigSnapshot, cb *service.OceanpaymentTransactionNotification) {
 	ctx := c.Request.Context()
 	// P1-4: Return 401 on account/terminal mismatch or invalid signature so misconfigured credentials are never silently lost.
-	if strings.TrimSpace(cb.Account) != opCfg.Account || strings.TrimSpace(cb.Terminal) != opCfg.Terminal {
+	termCfg, termOK := opCfg.ResolveTerminal(cb.Terminal)
+	if strings.TrimSpace(cb.Account) != opCfg.Account || !termOK {
 		logger.LogWarn(ctx, common.LogText("Oceanpayment tx webhook account/terminal mismatch got=%q/%q", cb.Account, cb.Terminal))
 		c.String(http.StatusUnauthorized, "account mismatch")
 		return
 	}
-	if !service.VerifyOceanpaymentTransactionCallback(cb, opCfg.SecureCode) {
-		logger.LogWarn(ctx, common.LogText("Oceanpayment tx webhook signature verification failed order=%q payment_id=%q", cb.OrderNumber, cb.PaymentID))
+	if !service.VerifyOceanpaymentTransactionCallback(cb, termCfg.SecureCode) {
+		logger.LogWarn(ctx, common.LogText("Oceanpayment tx webhook signature verification failed order=%q payment_id=%q terminal=%q", cb.OrderNumber, cb.PaymentID, cb.Terminal))
 		c.String(http.StatusUnauthorized, "invalid signature")
 		return
 	}
@@ -856,14 +886,15 @@ func processVerifiedOceanpaymentTransaction(ctx context.Context, opCfg setting.O
 
 func handleOceanpaymentBusinessWebhook(c *gin.Context, opCfg setting.OceanpaymentConfigSnapshot, noticeType string, cb *service.OceanpaymentBusinessNotification) {
 	ctx := c.Request.Context()
-	if strings.TrimSpace(cb.Account) != opCfg.Account || strings.TrimSpace(cb.Terminal) != opCfg.Terminal {
+	termCfg, termOK := opCfg.ResolveTerminal(cb.Terminal)
+	if strings.TrimSpace(cb.Account) != opCfg.Account || !termOK {
 		logger.LogWarn(ctx, common.LogText("Oceanpayment biz webhook account/terminal mismatch got=%q/%q", cb.Account, cb.Terminal))
 		c.String(http.StatusUnauthorized, "account mismatch")
 		return
 	}
-	if !service.VerifyOceanpaymentBusinessNotice(cb, opCfg.SecureCode) {
-		logger.LogWarn(ctx, common.LogText("Oceanpayment biz webhook signature verification failed type=%q order=%q push_id=%q",
-			noticeType, cb.OrderNumber, cb.PushID))
+	if !service.VerifyOceanpaymentBusinessNotice(cb, termCfg.SecureCode) {
+		logger.LogWarn(ctx, common.LogText("Oceanpayment biz webhook signature verification failed type=%q order=%q push_id=%q terminal=%q",
+			noticeType, cb.OrderNumber, cb.PushID, cb.Terminal))
 		c.String(http.StatusUnauthorized, "invalid signature")
 		return
 	}
@@ -1108,7 +1139,12 @@ func ReconcileOceanpaymentTopUp(ctx context.Context, tradeNo, callerIP string) e
 		return common.NewMessage("Order environment does not match active Oceanpayment configuration")
 	}
 
-	info, err := oceanpaymentClient.QueryOrder(ctx, opCfg, local.TradeNo)
+	termCfg, termOK := opCfg.ResolveTerminal(local.Terminal)
+	if !termOK {
+		return common.NewMessage("Oceanpayment terminal credentials are not configured for this order")
+	}
+
+	info, err := oceanpaymentClient.QueryOrder(ctx, opCfg.WithTerminal(termCfg), local.TradeNo)
 	if err != nil {
 		return err
 	}
@@ -1186,6 +1222,37 @@ func SaveOceanpayment(c *gin.Context) {
 	} else if secureCode == "" {
 		secureCode = current.SecureCode
 	}
+
+	applePayEnabled := current.ApplePayEnabled
+	if req.ApplePayEnabled != nil {
+		applePayEnabled = *req.ApplePayEnabled
+	}
+	applePayTerminal := current.ApplePayTerminal
+	if req.ApplePayTerminal != nil {
+		applePayTerminal = strings.TrimSpace(*req.ApplePayTerminal)
+	}
+	applePaySecureCode := strings.TrimSpace(req.ApplePaySecureCode)
+	if req.ClearApplePaySecret {
+		applePaySecureCode = ""
+	} else if applePaySecureCode == "" {
+		applePaySecureCode = current.ApplePaySecureCode
+	}
+
+	googlePayEnabled := current.GooglePayEnabled
+	if req.GooglePayEnabled != nil {
+		googlePayEnabled = *req.GooglePayEnabled
+	}
+	googlePayTerminal := current.GooglePayTerminal
+	if req.GooglePayTerminal != nil {
+		googlePayTerminal = strings.TrimSpace(*req.GooglePayTerminal)
+	}
+	googlePaySecureCode := strings.TrimSpace(req.GooglePaySecureCode)
+	if req.ClearGooglePaySecret {
+		googlePaySecureCode = ""
+	} else if googlePaySecureCode == "" {
+		googlePaySecureCode = current.GooglePaySecureCode
+	}
+
 	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
 	if currency == "" {
 		currency = setting.OceanpaymentDefaultCurrency
@@ -1198,18 +1265,24 @@ func SaveOceanpayment(c *gin.Context) {
 	noticeURL := strings.TrimSpace(req.NoticeUrl)
 
 	updates := map[string]string{
-		"OceanpaymentSandbox":          strconv.FormatBool(req.Sandbox),
-		"OceanpaymentAccount":          account,
-		"OceanpaymentTerminal":         terminal,
-		"OceanpaymentSecureCodeSecret": secureCode,
-		"OceanpaymentCurrency":         currency,
-		"OceanpaymentUnitPrice":        strconv.FormatFloat(req.UnitPrice, 'f', -1, 64),
-		"OceanpaymentMinTopUp":         strconv.Itoa(req.MinTopUp),
-		"OceanpaymentProductName":      productName,
-		"OceanpaymentReturnUrl":        returnURL,
-		"OceanpaymentNoticeUrl":        noticeURL,
-		"OceanpaymentEnforceWebhookIP": strconv.FormatBool(req.EnforceWebhookIP),
-		"OceanpaymentEnabled":          strconv.FormatBool(req.Enabled),
+		"OceanpaymentSandbox":                   strconv.FormatBool(req.Sandbox),
+		"OceanpaymentAccount":                   account,
+		"OceanpaymentTerminal":                  terminal,
+		"OceanpaymentSecureCodeSecret":          secureCode,
+		"OceanpaymentApplePayEnabled":           strconv.FormatBool(applePayEnabled),
+		"OceanpaymentApplePayTerminal":          applePayTerminal,
+		"OceanpaymentApplePaySecureCodeSecret":  applePaySecureCode,
+		"OceanpaymentGooglePayEnabled":          strconv.FormatBool(googlePayEnabled),
+		"OceanpaymentGooglePayTerminal":         googlePayTerminal,
+		"OceanpaymentGooglePaySecureCodeSecret": googlePaySecureCode,
+		"OceanpaymentCurrency":                  currency,
+		"OceanpaymentUnitPrice":                 strconv.FormatFloat(req.UnitPrice, 'f', -1, 64),
+		"OceanpaymentMinTopUp":                  strconv.Itoa(req.MinTopUp),
+		"OceanpaymentProductName":               productName,
+		"OceanpaymentReturnUrl":                 returnURL,
+		"OceanpaymentNoticeUrl":                 noticeURL,
+		"OceanpaymentEnforceWebhookIP":          strconv.FormatBool(req.EnforceWebhookIP),
+		"OceanpaymentEnabled":                   strconv.FormatBool(req.Enabled),
 	}
 
 	if err := setting.ValidateOceanpaymentOptionSet(updates); err != nil {
@@ -1222,15 +1295,19 @@ func SaveOceanpayment(c *gin.Context) {
 		return
 	}
 
-	logger.LogInfo(ctx, common.LogText("Oceanpayment configuration updated actor_id=%d enabled=%v sandbox=%v account=%s terminal=%s min_topup=%d unit_price=%.4f secret_configured=%v",
-		c.GetInt("id"), req.Enabled, req.Sandbox, account, terminal, req.MinTopUp, req.UnitPrice, secureCode != ""))
+	logger.LogInfo(ctx, common.LogText("Oceanpayment configuration updated actor_id=%d enabled=%v apple_pay=%v google_pay=%v sandbox=%v account=%s terminal=%s apple_terminal=%s google_terminal=%s min_topup=%d unit_price=%.4f",
+		c.GetInt("id"), req.Enabled, applePayEnabled, googlePayEnabled, req.Sandbox, account, terminal, applePayTerminal, googlePayTerminal, req.MinTopUp, req.UnitPrice))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",
 		"data": gin.H{
-			"enabled":           req.Enabled,
-			"sandbox":           req.Sandbox,
-			"secret_configured": secureCode != "",
+			"enabled":                     req.Enabled,
+			"apple_pay_enabled":           applePayEnabled,
+			"google_pay_enabled":          googlePayEnabled,
+			"sandbox":                     req.Sandbox,
+			"secret_configured":           secureCode != "",
+			"apple_pay_secret_configured": applePaySecureCode != "",
+			"google_pay_secret_configured": googlePaySecureCode != "",
 		},
 	})
 }

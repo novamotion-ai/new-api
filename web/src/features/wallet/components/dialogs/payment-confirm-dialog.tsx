@@ -213,9 +213,17 @@ export function PaymentConfirmDialog({
           {isOceanpayment && (
             <div className='space-y-3 border-t pt-4'>
               <p className='text-muted-foreground text-xs'>
-                {t(
-                  'Billing details required by the card processor before redirecting to the hosted 3DS checkout page:'
-                )}
+                {paymentMethod?.type === 'oceanpayment_applepay'
+                  ? t(
+                      'Billing details required before redirecting to Apple Pay (Safari on an Apple device required):'
+                    )
+                  : paymentMethod?.type === 'oceanpayment_googlepay'
+                    ? t(
+                        'Billing details required before redirecting to Google Pay checkout:'
+                      )
+                    : t(
+                        'Billing details required by the card processor before redirecting to the hosted 3DS checkout page:'
+                      )}
               </p>
               <div className='grid grid-cols-2 gap-2'>
                 <div className='grid gap-1'>

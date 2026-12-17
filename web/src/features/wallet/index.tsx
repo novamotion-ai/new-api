@@ -334,7 +334,8 @@ export function Wallet(props: WalletProps) {
           processOceanpaymentPayment(
             amount,
             oceanpaymentBilling,
-            paymentAmount
+            paymentAmount,
+            selectedPaymentMethod.type
           ),
       }
     )

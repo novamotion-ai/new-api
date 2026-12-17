@@ -124,7 +124,7 @@ export function isPayPalPayment(
 }
 
 /**
- * Check if payment method is native Oceanpayment Credit Card Hosted Checkout
+ * Check if payment method is native Oceanpayment Hosted Checkout (Credit Card, Apple Pay, or Google Pay)
  */
 export function isOceanpaymentPayment(
   paymentType: string | undefined,
@@ -132,6 +132,8 @@ export function isOceanpaymentPayment(
 ): boolean {
   return (
     paymentType === PAYMENT_TYPES.OCEANPAYMENT ||
+    paymentType === PAYMENT_TYPES.OCEANPAYMENT_APPLEPAY ||
+    paymentType === PAYMENT_TYPES.OCEANPAYMENT_GOOGLEPAY ||
     method?.provider === 'oceanpayment'
   )
 }

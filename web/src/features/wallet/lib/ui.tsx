@@ -22,6 +22,8 @@ import type { ReactNode } from 'react'
 
 import {
   IconAlipay,
+  IconApplePay,
+  IconGooglePay,
   IconWeChat,
   IconStripe,
   IconPayPal,
@@ -138,6 +140,10 @@ export function getPaymentIcon(
           style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.OCEANPAYMENT] }}
         />
       )
+    case PAYMENT_TYPES.OCEANPAYMENT_APPLEPAY:
+      return <IconApplePay className={className} />
+    case PAYMENT_TYPES.OCEANPAYMENT_GOOGLEPAY:
+      return <IconGooglePay className={className} />
     case PAYMENT_TYPES.CREEM:
       return (
         <Landmark

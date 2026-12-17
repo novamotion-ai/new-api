@@ -80,13 +80,18 @@ export interface OceanpaymentReturnCheckResult {
 export function useOceanpaymentPayment() {
   const [processing, setProcessing] = useState(false)
   const [checking, setChecking] = useState(false)
-  const attemptRef = useRef<{ amount: number; key: string } | null>(null)
+  const attemptRef = useRef<{
+    amount: number
+    paymentMethod: string
+    key: string
+  } | null>(null)
 
   const processOceanpaymentPayment = useCallback(
     async (
       topupAmount: number,
       billing: OceanpaymentBillingInfo,
-      expectedAmount?: number
+      expectedAmount?: number,
+      paymentMethod: string = 'oceanpayment'
     ) => {
       const normalizedAmount = Math.floor(topupAmount)
       if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
@@ -109,12 +114,15 @@ export function useOceanpaymentPayment() {
         return false
       }
 
+      const normalizedMethod = paymentMethod.trim() || 'oceanpayment'
       if (
         !attemptRef.current ||
-        attemptRef.current.amount !== normalizedAmount
+        attemptRef.current.amount !== normalizedAmount ||
+        attemptRef.current.paymentMethod !== normalizedMethod
       ) {
         attemptRef.current = {
           amount: normalizedAmount,
+          paymentMethod: normalizedMethod,
           key: generateAttemptKey(),
         }
       }
@@ -130,6 +138,7 @@ export function useOceanpaymentPayment() {
       try {
         const response = await requestOceanpaymentPayment({
           amount: normalizedAmount,
+          payment_method: normalizedMethod,
           attempt_key: attemptKey,
           expected_cents: expectedCents,
           billing_first_name: firstName,

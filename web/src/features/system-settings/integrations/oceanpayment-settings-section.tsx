@@ -23,6 +23,12 @@ export interface OceanpaymentSettingsValues {
   OceanpaymentAccount: string
   OceanpaymentTerminal: string
   OceanpaymentSecureCodeSecret: string
+  OceanpaymentApplePayEnabled: boolean
+  OceanpaymentApplePayTerminal: string
+  OceanpaymentApplePaySecureCodeSecret: string
+  OceanpaymentGooglePayEnabled: boolean
+  OceanpaymentGooglePayTerminal: string
+  OceanpaymentGooglePaySecureCodeSecret: string
   OceanpaymentCurrency: string
   OceanpaymentUnitPrice: number
   OceanpaymentMinTopUp: number
@@ -38,6 +44,12 @@ export const DEFAULT_OCEANPAYMENT_SETTINGS: OceanpaymentSettingsValues = {
   OceanpaymentAccount: '',
   OceanpaymentTerminal: '',
   OceanpaymentSecureCodeSecret: '',
+  OceanpaymentApplePayEnabled: false,
+  OceanpaymentApplePayTerminal: '',
+  OceanpaymentApplePaySecureCodeSecret: '',
+  OceanpaymentGooglePayEnabled: false,
+  OceanpaymentGooglePayTerminal: '',
+  OceanpaymentGooglePaySecureCodeSecret: '',
   OceanpaymentCurrency: 'USD',
   OceanpaymentUnitPrice: 1,
   OceanpaymentMinTopUp: 25,
@@ -217,6 +229,112 @@ export function OceanpaymentSettingsSection({ values, onValueChange }: Props) {
               'Stored write-only on the server (SHA-256 signing key). Leave blank unless rotating.'
             )}
           </p>
+        </div>
+      </div>
+
+      <div className='space-y-4 rounded-lg border p-4'>
+        <div className='space-y-1'>
+          <h4 className='text-sm font-medium'>
+            {t('Digital Wallets (Apple Pay & Google Pay)')}
+          </h4>
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Each Oceanpayment digital wallet uses its own Terminal ID and Secure Code under the same Account ID, sharing the same Hosted Checkout webhook and tiered anti-fraud rules.'
+            )}
+          </p>
+        </div>
+
+        <div className='grid gap-4 md:grid-cols-3'>
+          <SettingsSwitchField
+            checked={values.OceanpaymentApplePayEnabled}
+            onCheckedChange={(checked) =>
+              onValueChange('OceanpaymentApplePayEnabled', checked)
+            }
+            label={t('Enable Apple Pay')}
+            description={t('Show Apple Pay in user wallet (methods=ApplePay).')}
+            className='py-0'
+          />
+          <div className='grid gap-1.5'>
+            <Label htmlFor='op-applepay-terminal'>
+              {t('Apple Pay Terminal ID')}
+            </Label>
+            <Input
+              id='op-applepay-terminal'
+              placeholder='99514903'
+              autoComplete='off'
+              value={values.OceanpaymentApplePayTerminal}
+              onChange={(event) =>
+                onValueChange('OceanpaymentApplePayTerminal', event.target.value)
+              }
+            />
+          </div>
+          <div className='grid gap-1.5'>
+            <Label htmlFor='op-applepay-secret'>
+              {t('Apple Pay Secure Code')}
+            </Label>
+            <Input
+              id='op-applepay-secret'
+              type='password'
+              placeholder={t('Leave blank to keep existing secureCode')}
+              autoComplete='new-password'
+              value={values.OceanpaymentApplePaySecureCodeSecret}
+              onChange={(event) =>
+                onValueChange(
+                  'OceanpaymentApplePaySecureCodeSecret',
+                  event.target.value
+                )
+              }
+            />
+          </div>
+        </div>
+
+        <div className='grid gap-4 border-t pt-4 md:grid-cols-3'>
+          <SettingsSwitchField
+            checked={values.OceanpaymentGooglePayEnabled}
+            onCheckedChange={(checked) =>
+              onValueChange('OceanpaymentGooglePayEnabled', checked)
+            }
+            label={t('Enable Google Pay')}
+            description={t(
+              'Show Google Pay in user wallet (methods=GooglePay).'
+            )}
+            className='py-0'
+          />
+          <div className='grid gap-1.5'>
+            <Label htmlFor='op-googlepay-terminal'>
+              {t('Google Pay Terminal ID')}
+            </Label>
+            <Input
+              id='op-googlepay-terminal'
+              placeholder='99514904'
+              autoComplete='off'
+              value={values.OceanpaymentGooglePayTerminal}
+              onChange={(event) =>
+                onValueChange(
+                  'OceanpaymentGooglePayTerminal',
+                  event.target.value
+                )
+              }
+            />
+          </div>
+          <div className='grid gap-1.5'>
+            <Label htmlFor='op-googlepay-secret'>
+              {t('Google Pay Secure Code')}
+            </Label>
+            <Input
+              id='op-googlepay-secret'
+              type='password'
+              placeholder={t('Leave blank to keep existing secureCode')}
+              autoComplete='new-password'
+              value={values.OceanpaymentGooglePaySecureCodeSecret}
+              onChange={(event) =>
+                onValueChange(
+                  'OceanpaymentGooglePaySecureCodeSecret',
+                  event.target.value
+                )
+              }
+            />
+          </div>
         </div>
       </div>
 

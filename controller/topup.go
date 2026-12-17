@@ -53,15 +53,36 @@ func GetTopUpInfo(c *gin.Context) {
 		})
 	}
 
-	// Native Oceanpayment Credit Card Hosted Checkout gateway
-	enableOceanpayment := isOceanpaymentTopUpEnabled()
+	// Native Oceanpayment Hosted Checkout gateways (Credit Card, Apple Pay, Google Pay)
+	enableOceanpaymentCard := isOceanpaymentTopUpEnabled()
+	enableOceanpaymentApplePay := isOceanpaymentApplePayTopUpEnabled()
+	enableOceanpaymentGooglePay := isOceanpaymentGooglePayTopUpEnabled()
+	enableOceanpayment := enableOceanpaymentCard || enableOceanpaymentApplePay || enableOceanpaymentGooglePay
 	opCfg := setting.GetOceanpaymentConfigSnapshot()
-	if enableOceanpayment {
+	if enableOceanpaymentCard {
 		payMethods = append(payMethods, map[string]string{
 			"name":      "Credit Card",
 			"type":      model.PaymentMethodOceanpayment,
 			"provider":  model.PaymentProviderOceanpayment,
 			"color":     "#0EA5E9",
+			"min_topup": strconv.Itoa(opCfg.MinTopUp),
+		})
+	}
+	if enableOceanpaymentApplePay {
+		payMethods = append(payMethods, map[string]string{
+			"name":      "Apple Pay",
+			"type":      model.PaymentMethodOceanpaymentApplePay,
+			"provider":  model.PaymentProviderOceanpayment,
+			"color":     "#111827",
+			"min_topup": strconv.Itoa(opCfg.MinTopUp),
+		})
+	}
+	if enableOceanpaymentGooglePay {
+		payMethods = append(payMethods, map[string]string{
+			"name":      "Google Pay",
+			"type":      model.PaymentMethodOceanpaymentGooglePay,
+			"provider":  model.PaymentProviderOceanpayment,
+			"color":     "#4285F4",
 			"min_topup": strconv.Itoa(opCfg.MinTopUp),
 		})
 	}
@@ -137,8 +158,10 @@ func GetTopUpInfo(c *gin.Context) {
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
 		"enable_waffo_pancake_topup":       enableWaffoPancake,
-		"enable_paypal_topup":              enablePayPal,
-		"enable_oceanpayment_topup":        enableOceanpayment,
+		"enable_paypal_topup":                enablePayPal,
+		"enable_oceanpayment_topup":          enableOceanpayment,
+		"enable_oceanpayment_applepay_topup": enableOceanpaymentApplePay,
+		"enable_oceanpayment_googlepay_topup": enableOceanpaymentGooglePay,
 		"enable_redemption":                complianceConfirmed,
 		"payment_compliance_confirmed":     complianceConfirmed,
 		"payment_compliance_terms_version": operation_setting.CurrentComplianceTermsVersion,

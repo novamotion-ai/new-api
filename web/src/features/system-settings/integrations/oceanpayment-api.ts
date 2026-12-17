@@ -16,6 +16,14 @@ export interface SaveOceanpaymentConfigParams {
   terminal: string
   secure_code: string
   clear_secret?: boolean
+  apple_pay_enabled?: boolean
+  apple_pay_terminal?: string
+  apple_pay_secure_code?: string
+  clear_apple_pay_secret?: boolean
+  google_pay_enabled?: boolean
+  google_pay_terminal?: string
+  google_pay_secure_code?: string
+  clear_google_pay_secret?: boolean
   currency: string
   unit_price: number
   min_topup: number
@@ -30,8 +38,12 @@ export interface SaveOceanpaymentConfigResponse {
   data?:
     | {
         enabled?: boolean
+        apple_pay_enabled?: boolean
+        google_pay_enabled?: boolean
         sandbox?: boolean
         secret_configured?: boolean
+        apple_pay_secret_configured?: boolean
+        google_pay_secret_configured?: boolean
       }
     | string
 }

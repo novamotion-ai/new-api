@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 export { IconAlipay } from './icon-alipay'
+export { IconApplePay } from './icon-apple-pay'
 export { IconDiscord } from './icon-discord'
 export { IconDocker } from './icon-docker'
 export { IconFacebook } from './icon-facebook'
@@ -24,6 +25,7 @@ export { IconFigma } from './icon-figma'
 export { IconGithub } from './icon-github'
 export { IconGitlab } from './icon-gitlab'
 export { IconGmail } from './icon-gmail'
+export { IconGooglePay } from './icon-google-pay'
 export { IconLinuxDo } from './icon-linuxdo'
 export { IconMedium } from './icon-medium'
 export { IconNotion } from './icon-notion'

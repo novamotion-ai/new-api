@@ -201,6 +201,18 @@ const BILLING_SECTIONS = [
           OceanpaymentTerminal: settings.OceanpaymentTerminal ?? '',
           OceanpaymentSecureCodeSecret:
             settings.OceanpaymentSecureCodeSecret ?? '',
+          OceanpaymentApplePayEnabled:
+            settings.OceanpaymentApplePayEnabled ?? false,
+          OceanpaymentApplePayTerminal:
+            settings.OceanpaymentApplePayTerminal ?? '',
+          OceanpaymentApplePaySecureCodeSecret:
+            settings.OceanpaymentApplePaySecureCodeSecret ?? '',
+          OceanpaymentGooglePayEnabled:
+            settings.OceanpaymentGooglePayEnabled ?? false,
+          OceanpaymentGooglePayTerminal:
+            settings.OceanpaymentGooglePayTerminal ?? '',
+          OceanpaymentGooglePaySecureCodeSecret:
+            settings.OceanpaymentGooglePaySecureCodeSecret ?? '',
           OceanpaymentCurrency: settings.OceanpaymentCurrency ?? 'USD',
           OceanpaymentUnitPrice: settings.OceanpaymentUnitPrice ?? 1,
           OceanpaymentMinTopUp: settings.OceanpaymentMinTopUp ?? 25,

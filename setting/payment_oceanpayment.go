@@ -38,30 +38,154 @@ var (
 	OceanpaymentTerminal = ""
 	// OceanpaymentSecureCodeSecret intentionally ends with "Secret" so GET /api/option/ strips it.
 	OceanpaymentSecureCodeSecret = ""
-	OceanpaymentCurrency         = OceanpaymentDefaultCurrency
-	OceanpaymentUnitPrice        = OceanpaymentDefaultUnitPrice
-	OceanpaymentMinTopUp         = OceanpaymentDefaultMinTopUp
-	OceanpaymentProductName      = OceanpaymentDefaultProduct
-	OceanpaymentReturnUrl        = ""
-	OceanpaymentNoticeUrl        = ""
-	OceanpaymentEnforceWebhookIP = false
+	OceanpaymentApplePayEnabled  = false
+	OceanpaymentApplePayTerminal = ""
+	// OceanpaymentApplePaySecureCodeSecret intentionally ends with "Secret" so GET /api/option/ strips it.
+	OceanpaymentApplePaySecureCodeSecret = ""
+	OceanpaymentGooglePayEnabled         = false
+	OceanpaymentGooglePayTerminal        = ""
+	// OceanpaymentGooglePaySecureCodeSecret intentionally ends with "Secret" so GET /api/option/ strips it.
+	OceanpaymentGooglePaySecureCodeSecret = ""
+	OceanpaymentCurrency                  = OceanpaymentDefaultCurrency
+	OceanpaymentUnitPrice                 = OceanpaymentDefaultUnitPrice
+	OceanpaymentMinTopUp                  = OceanpaymentDefaultMinTopUp
+	OceanpaymentProductName               = OceanpaymentDefaultProduct
+	OceanpaymentReturnUrl                 = ""
+	OceanpaymentNoticeUrl                 = ""
+	OceanpaymentEnforceWebhookIP          = false
 )
+
+// OceanpaymentTerminalConfig describes a single configured Oceanpayment payment channel/terminal.
+type OceanpaymentTerminalConfig struct {
+	PaymentMethod string // "oceanpayment", "oceanpayment_applepay", "oceanpayment_googlepay"
+	GatewayMethod string // "Credit Card", "ApplePay", "GooglePay"
+	DisplayName   string // "Credit Card", "Apple Pay", "Google Pay"
+	Enabled       bool
+	Terminal      string
+	SecureCode    string
+}
 
 // OceanpaymentConfigSnapshot is an immutable point-in-time copy of all Oceanpayment runtime settings.
 type OceanpaymentConfigSnapshot struct {
-	Enabled          bool
-	Sandbox          bool
-	Environment      string
-	Account          string
-	Terminal         string
-	SecureCode       string
-	Currency         string
-	UnitPrice        float64
-	MinTopUp         int
-	ProductName      string
-	ReturnUrl        string
-	NoticeUrl        string
-	EnforceWebhookIP bool
+	Enabled             bool
+	Sandbox             bool
+	Environment         string
+	Account             string
+	Terminal            string
+	SecureCode          string
+	ApplePayEnabled     bool
+	ApplePayTerminal    string
+	ApplePaySecureCode  string
+	GooglePayEnabled    bool
+	GooglePayTerminal   string
+	GooglePaySecureCode string
+	Currency            string
+	UnitPrice           float64
+	MinTopUp            int
+	ProductName         string
+	ReturnUrl           string
+	NoticeUrl           string
+	EnforceWebhookIP    bool
+}
+
+// ResolvePaymentMethod maps a wallet payment_method identifier to its Oceanpayment terminal profile.
+func (s OceanpaymentConfigSnapshot) ResolvePaymentMethod(paymentMethod string) (OceanpaymentTerminalConfig, bool) {
+	switch strings.ToLower(strings.TrimSpace(paymentMethod)) {
+	case "", "oceanpayment", "credit_card", "credit card":
+		return OceanpaymentTerminalConfig{
+			PaymentMethod: "oceanpayment",
+			GatewayMethod: "Credit Card",
+			DisplayName:   "Credit Card",
+			Enabled:       s.Enabled,
+			Terminal:      s.Terminal,
+			SecureCode:    s.SecureCode,
+		}, true
+	case "oceanpayment_applepay", "applepay", "apple_pay", "apple pay":
+		return OceanpaymentTerminalConfig{
+			PaymentMethod: "oceanpayment_applepay",
+			GatewayMethod: "ApplePay",
+			DisplayName:   "Apple Pay",
+			Enabled:       s.ApplePayEnabled,
+			Terminal:      s.ApplePayTerminal,
+			SecureCode:    s.ApplePaySecureCode,
+		}, true
+	case "oceanpayment_googlepay", "googlepay", "google_pay", "google pay":
+		return OceanpaymentTerminalConfig{
+			PaymentMethod: "oceanpayment_googlepay",
+			GatewayMethod: "GooglePay",
+			DisplayName:   "Google Pay",
+			Enabled:       s.GooglePayEnabled,
+			Terminal:      s.GooglePayTerminal,
+			SecureCode:    s.GooglePaySecureCode,
+		}, true
+	default:
+		return OceanpaymentTerminalConfig{}, false
+	}
+}
+
+// ResolveTerminal finds the configured Oceanpayment terminal matching an incoming webhook, return, or order terminal ID.
+func (s OceanpaymentConfigSnapshot) ResolveTerminal(terminal string) (OceanpaymentTerminalConfig, bool) {
+	t := strings.TrimSpace(terminal)
+	if t == "" {
+		return OceanpaymentTerminalConfig{}, false
+	}
+	candidates := []OceanpaymentTerminalConfig{
+		{
+			PaymentMethod: "oceanpayment",
+			GatewayMethod: "Credit Card",
+			DisplayName:   "Credit Card",
+			Enabled:       s.Enabled,
+			Terminal:      s.Terminal,
+			SecureCode:    s.SecureCode,
+		},
+		{
+			PaymentMethod: "oceanpayment_applepay",
+			GatewayMethod: "ApplePay",
+			DisplayName:   "Apple Pay",
+			Enabled:       s.ApplePayEnabled,
+			Terminal:      s.ApplePayTerminal,
+			SecureCode:    s.ApplePaySecureCode,
+		},
+		{
+			PaymentMethod: "oceanpayment_googlepay",
+			GatewayMethod: "GooglePay",
+			DisplayName:   "Google Pay",
+			Enabled:       s.GooglePayEnabled,
+			Terminal:      s.GooglePayTerminal,
+			SecureCode:    s.GooglePaySecureCode,
+		},
+	}
+	for _, cand := range candidates {
+		if cand.Terminal != "" && cand.SecureCode != "" && cand.Terminal == t {
+			return cand, true
+		}
+	}
+	return OceanpaymentTerminalConfig{}, false
+}
+
+// WithTerminal returns a copy of the snapshot scoped to one specific terminal's Terminal and SecureCode.
+func (s OceanpaymentConfigSnapshot) WithTerminal(term OceanpaymentTerminalConfig) OceanpaymentConfigSnapshot {
+	cp := s
+	cp.Terminal = term.Terminal
+	cp.SecureCode = term.SecureCode
+	return cp
+}
+
+// HasAnyConfiguredTerminal reports whether at least one Oceanpayment terminal has both Terminal and SecureCode configured.
+func (s OceanpaymentConfigSnapshot) HasAnyConfiguredTerminal() bool {
+	return (s.Terminal != "" && s.SecureCode != "") ||
+		(s.ApplePayTerminal != "" && s.ApplePaySecureCode != "") ||
+		(s.GooglePayTerminal != "" && s.GooglePaySecureCode != "")
+}
+
+// HasAnyEnabledTerminal reports whether at least one Oceanpayment terminal is both enabled and fully configured.
+func (s OceanpaymentConfigSnapshot) HasAnyEnabledTerminal() bool {
+	if s.Account == "" {
+		return false
+	}
+	return (s.Enabled && s.Terminal != "" && s.SecureCode != "") ||
+		(s.ApplePayEnabled && s.ApplePayTerminal != "" && s.ApplePaySecureCode != "") ||
+		(s.GooglePayEnabled && s.GooglePayTerminal != "" && s.GooglePaySecureCode != "")
 }
 
 // GetOceanpaymentConfigSnapshot returns a coherent read-locked snapshot of the active Oceanpayment config.
@@ -97,19 +221,25 @@ func GetOceanpaymentConfigSnapshot() OceanpaymentConfigSnapshot {
 	}
 
 	return OceanpaymentConfigSnapshot{
-		Enabled:          OceanpaymentEnabled,
-		Sandbox:          OceanpaymentSandbox,
-		Environment:      env,
-		Account:          strings.TrimSpace(OceanpaymentAccount),
-		Terminal:         strings.TrimSpace(OceanpaymentTerminal),
-		SecureCode:       strings.TrimSpace(OceanpaymentSecureCodeSecret),
-		Currency:         currency,
-		UnitPrice:        unitPrice,
-		MinTopUp:         minTopUp,
-		ProductName:      productName,
-		ReturnUrl:        strings.TrimSpace(OceanpaymentReturnUrl),
-		NoticeUrl:        strings.TrimSpace(OceanpaymentNoticeUrl),
-		EnforceWebhookIP: OceanpaymentEnforceWebhookIP,
+		Enabled:             OceanpaymentEnabled,
+		Sandbox:             OceanpaymentSandbox,
+		Environment:         env,
+		Account:             strings.TrimSpace(OceanpaymentAccount),
+		Terminal:            strings.TrimSpace(OceanpaymentTerminal),
+		SecureCode:          strings.TrimSpace(OceanpaymentSecureCodeSecret),
+		ApplePayEnabled:     OceanpaymentApplePayEnabled,
+		ApplePayTerminal:    strings.TrimSpace(OceanpaymentApplePayTerminal),
+		ApplePaySecureCode:  strings.TrimSpace(OceanpaymentApplePaySecureCodeSecret),
+		GooglePayEnabled:    OceanpaymentGooglePayEnabled,
+		GooglePayTerminal:   strings.TrimSpace(OceanpaymentGooglePayTerminal),
+		GooglePaySecureCode: strings.TrimSpace(OceanpaymentGooglePaySecureCodeSecret),
+		Currency:            currency,
+		UnitPrice:           unitPrice,
+		MinTopUp:            minTopUp,
+		ProductName:         productName,
+		ReturnUrl:           strings.TrimSpace(OceanpaymentReturnUrl),
+		NoticeUrl:           strings.TrimSpace(OceanpaymentNoticeUrl),
+		EnforceWebhookIP:    OceanpaymentEnforceWebhookIP,
 	}
 }
 
@@ -145,6 +275,18 @@ func applyOceanpaymentOptionLocked(key, value string) {
 		OceanpaymentTerminal = strings.TrimSpace(value)
 	case "OceanpaymentSecureCodeSecret":
 		OceanpaymentSecureCodeSecret = strings.TrimSpace(value)
+	case "OceanpaymentApplePayEnabled":
+		OceanpaymentApplePayEnabled = strings.TrimSpace(value) == "true"
+	case "OceanpaymentApplePayTerminal":
+		OceanpaymentApplePayTerminal = strings.TrimSpace(value)
+	case "OceanpaymentApplePaySecureCodeSecret":
+		OceanpaymentApplePaySecureCodeSecret = strings.TrimSpace(value)
+	case "OceanpaymentGooglePayEnabled":
+		OceanpaymentGooglePayEnabled = strings.TrimSpace(value) == "true"
+	case "OceanpaymentGooglePayTerminal":
+		OceanpaymentGooglePayTerminal = strings.TrimSpace(value)
+	case "OceanpaymentGooglePaySecureCodeSecret":
+		OceanpaymentGooglePaySecureCodeSecret = strings.TrimSpace(value)
 	case "OceanpaymentCurrency":
 		c := strings.ToUpper(strings.TrimSpace(value))
 		if c == "" {
@@ -179,6 +321,8 @@ func IsOceanpaymentOptionKey(key string) bool {
 	switch key {
 	case "OceanpaymentEnabled", "OceanpaymentSandbox", "OceanpaymentAccount",
 		"OceanpaymentTerminal", "OceanpaymentSecureCodeSecret",
+		"OceanpaymentApplePayEnabled", "OceanpaymentApplePayTerminal", "OceanpaymentApplePaySecureCodeSecret",
+		"OceanpaymentGooglePayEnabled", "OceanpaymentGooglePayTerminal", "OceanpaymentGooglePaySecureCodeSecret",
 		"OceanpaymentCurrency", "OceanpaymentUnitPrice", "OceanpaymentMinTopUp",
 		"OceanpaymentProductName", "OceanpaymentReturnUrl", "OceanpaymentNoticeUrl",
 		"OceanpaymentEnforceWebhookIP":
@@ -231,6 +375,12 @@ func ValidateOceanpaymentOptionSet(overrides map[string]string) error {
 	account := snap.Account
 	terminal := snap.Terminal
 	secureCode := snap.SecureCode
+	applePayEnabled := snap.ApplePayEnabled
+	applePayTerminal := snap.ApplePayTerminal
+	applePaySecureCode := snap.ApplePaySecureCode
+	googlePayEnabled := snap.GooglePayEnabled
+	googlePayTerminal := snap.GooglePayTerminal
+	googlePaySecureCode := snap.GooglePaySecureCode
 	currency := snap.Currency
 	unitPrice := snap.UnitPrice
 	minTopUp := snap.MinTopUp
@@ -266,6 +416,36 @@ func ValidateOceanpaymentOptionSet(overrides map[string]string) error {
 				return fmt.Errorf("OceanpaymentSecureCodeSecret looks too short")
 			}
 			secureCode = trimmed
+		case "OceanpaymentApplePayEnabled":
+			if trimmed != "true" && trimmed != "false" {
+				return fmt.Errorf("OceanpaymentApplePayEnabled must be true or false")
+			}
+			applePayEnabled = trimmed == "true"
+		case "OceanpaymentApplePayTerminal":
+			if trimmed != "" && !isValidOceanpaymentID(trimmed, 6, 32) {
+				return fmt.Errorf("OceanpaymentApplePayTerminal must be 6-32 alphanumeric characters")
+			}
+			applePayTerminal = trimmed
+		case "OceanpaymentApplePaySecureCodeSecret":
+			if trimmed != "" && len(trimmed) < 16 {
+				return fmt.Errorf("OceanpaymentApplePaySecureCodeSecret looks too short")
+			}
+			applePaySecureCode = trimmed
+		case "OceanpaymentGooglePayEnabled":
+			if trimmed != "true" && trimmed != "false" {
+				return fmt.Errorf("OceanpaymentGooglePayEnabled must be true or false")
+			}
+			googlePayEnabled = trimmed == "true"
+		case "OceanpaymentGooglePayTerminal":
+			if trimmed != "" && !isValidOceanpaymentID(trimmed, 6, 32) {
+				return fmt.Errorf("OceanpaymentGooglePayTerminal must be 6-32 alphanumeric characters")
+			}
+			googlePayTerminal = trimmed
+		case "OceanpaymentGooglePaySecureCodeSecret":
+			if trimmed != "" && len(trimmed) < 16 {
+				return fmt.Errorf("OceanpaymentGooglePaySecureCodeSecret looks too short")
+			}
+			googlePaySecureCode = trimmed
 		case "OceanpaymentCurrency":
 			c := strings.ToUpper(trimmed)
 			if c == "" {
@@ -333,8 +513,28 @@ func ValidateOceanpaymentOptionSet(overrides map[string]string) error {
 	}
 	if enabled {
 		if account == "" || terminal == "" || secureCode == "" {
-			return fmt.Errorf("Oceanpayment Account, Terminal, and Secure Code are required before enabling")
+			return fmt.Errorf("Oceanpayment Account, Terminal, and Secure Code are required before enabling Credit Card")
 		}
+	}
+	if applePayEnabled {
+		if account == "" || applePayTerminal == "" || applePaySecureCode == "" {
+			return fmt.Errorf("Oceanpayment Account, Apple Pay Terminal, and Apple Pay Secure Code are required before enabling Apple Pay")
+		}
+	}
+	if googlePayEnabled {
+		if account == "" || googlePayTerminal == "" || googlePaySecureCode == "" {
+			return fmt.Errorf("Oceanpayment Account, Google Pay Terminal, and Google Pay Secure Code are required before enabling Google Pay")
+		}
+	}
+	// Ensure distinct terminal IDs across configured payment methods so webhook routing is unambiguous
+	if terminal != "" && applePayTerminal != "" && terminal == applePayTerminal {
+		return fmt.Errorf("Credit Card and Apple Pay terminals must use distinct terminal IDs")
+	}
+	if terminal != "" && googlePayTerminal != "" && terminal == googlePayTerminal {
+		return fmt.Errorf("Credit Card and Google Pay terminals must use distinct terminal IDs")
+	}
+	if applePayTerminal != "" && googlePayTerminal != "" && applePayTerminal == googlePayTerminal {
+		return fmt.Errorf("Apple Pay and Google Pay terminals must use distinct terminal IDs")
 	}
 	return nil
 }

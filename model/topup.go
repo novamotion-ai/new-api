@@ -30,9 +30,11 @@ const (
 	PaymentMethodCreem        = "creem"
 	PaymentMethodWaffo        = "waffo"
 	PaymentMethodWaffoPancake = "waffo_pancake"
-	PaymentMethodPayPal       = "paypal"
-	PaymentMethodOceanpayment = "oceanpayment"
-	PaymentMethodBalance      = "balance"
+	PaymentMethodPayPal                = "paypal"
+	PaymentMethodOceanpayment          = "oceanpayment"
+	PaymentMethodOceanpaymentApplePay  = "oceanpayment_applepay"
+	PaymentMethodOceanpaymentGooglePay = "oceanpayment_googlepay"
+	PaymentMethodBalance               = "balance"
 )
 
 const (

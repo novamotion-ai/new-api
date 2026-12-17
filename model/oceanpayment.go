@@ -554,6 +554,7 @@ func SettleOceanpaymentOrder(p OceanpaymentSettleParams) (alreadyDone bool, cred
 	var (
 		userId              int
 		payMoney            float64
+		payMethodLabel      = "Oceanpayment (Card)"
 		now                 = common.GetTimestamp()
 		fundedUncreditedErr error
 	)
@@ -795,6 +796,14 @@ func SettleOceanpaymentOrder(p OceanpaymentSettleParams) (alreadyDone bool, cred
 		userId = order.UserId
 		creditedQuota = order.PromisedQuota
 		payMoney = decimal.New(order.QuotedAmountCents, -2).InexactFloat64()
+		switch topUp.PaymentMethod {
+		case PaymentMethodOceanpaymentApplePay:
+			payMethodLabel = "Oceanpayment (Apple Pay)"
+		case PaymentMethodOceanpaymentGooglePay:
+			payMethodLabel = "Oceanpayment (Google Pay)"
+		default:
+			payMethodLabel = "Oceanpayment (Card)"
+		}
 		return nil
 	})
 
@@ -853,7 +862,7 @@ func SettleOceanpaymentOrder(p OceanpaymentSettleParams) (alreadyDone bool, cred
 		common.NewMessage(
 			"{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}",
 			map[string]any{
-				"provider": "Oceanpayment (Card)",
+				"provider": payMethodLabel,
 				"quota":    logger.FormatQuota(creditedQuota),
 				"amount":   fmt.Sprintf("$%.2f USD", payMoney),
 			},
