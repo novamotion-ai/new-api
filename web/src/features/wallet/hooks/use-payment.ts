@@ -26,6 +26,7 @@ import {
   calculateAmount,
   calculateStripeAmount,
   calculatePayPalAmount,
+  calculateOceanpaymentAmount,
   calculateWaffoAmount,
   calculateWaffoPancakeAmount,
   requestPayment,
@@ -35,6 +36,7 @@ import {
 import {
   isStripePayment,
   isPayPalPayment,
+  isOceanpaymentPayment,
   isWaffoPayment,
   isWaffoPancakePayment,
   submitPaymentForm,
@@ -51,6 +53,7 @@ export interface PaymentAmountCalculators {
   regular: AmountCalculator
   stripe: AmountCalculator
   paypal?: AmountCalculator
+  oceanpayment?: AmountCalculator
   waffo: AmountCalculator
   waffoPancake: AmountCalculator
 }
@@ -59,6 +62,7 @@ const defaultPaymentAmountCalculators: PaymentAmountCalculators = {
   regular: calculateAmount,
   stripe: calculateStripeAmount,
   paypal: calculatePayPalAmount,
+  oceanpayment: calculateOceanpaymentAmount,
   waffo: calculateWaffoAmount,
   waffoPancake: calculateWaffoPancakeAmount,
 }
@@ -73,6 +77,8 @@ export async function requestPaymentAmount(
     calculator = calculators.stripe
   } else if (isPayPalPayment(paymentType)) {
     calculator = calculators.paypal ?? calculatePayPalAmount
+  } else if (isOceanpaymentPayment(paymentType)) {
+    calculator = calculators.oceanpayment ?? calculateOceanpaymentAmount
   } else if (isWaffoPayment(paymentType)) {
     calculator = calculators.waffo
   } else if (isWaffoPancakePayment(paymentType)) {

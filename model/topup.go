@@ -31,6 +31,7 @@ const (
 	PaymentMethodWaffo        = "waffo"
 	PaymentMethodWaffoPancake = "waffo_pancake"
 	PaymentMethodPayPal       = "paypal"
+	PaymentMethodOceanpayment = "oceanpayment"
 	PaymentMethodBalance      = "balance"
 )
 
@@ -41,6 +42,7 @@ const (
 	PaymentProviderWaffo        = "waffo"
 	PaymentProviderWaffoPancake = "waffo_pancake"
 	PaymentProviderPayPal       = "paypal"
+	PaymentProviderOceanpayment = "oceanpayment"
 	PaymentProviderBalance      = "balance"
 )
 
@@ -476,9 +478,12 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 			return nil
 		}
 
-		// P0-1: Never allow blind manual crediting of PayPal rows without authoritative PayPal capture verification.
+		// P0-1/P0-7: Never allow blind manual crediting of PayPal or Oceanpayment rows without authoritative gateway verification.
 		if topUp.PaymentProvider == PaymentProviderPayPal {
 			return ErrPayPalManualCreditDenied
+		}
+		if topUp.PaymentProvider == PaymentProviderOceanpayment {
+			return ErrOceanpaymentManualCreditDenied
 		}
 
 		if topUp.Status != common.TopUpStatusPending {

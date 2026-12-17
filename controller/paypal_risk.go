@@ -162,6 +162,13 @@ type payPalRiskDecision struct {
 // evaluatePayPalPreOrderRisk enforces automatic blacklist, disposable email, prior-dispute ban,
 // tiered single/24h/7d spend caps, and anti-card-testing velocity limits BEFORE creating a PayPal order.
 func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cfg setting.PayPalConfigSnapshot, enforceVelocity bool) (*payPalRiskDecision, error) {
+	return evaluatePreOrderRiskWithChannel(userID, amountUSD, clientIP, cfg, enforceVelocity, "PayPal")
+}
+
+func evaluatePreOrderRiskWithChannel(userID int, amountUSD int64, clientIP string, cfg setting.PayPalConfigSnapshot, enforceVelocity bool, channelLabel string) (*payPalRiskDecision, error) {
+	if strings.TrimSpace(channelLabel) == "" {
+		channelLabel = "PayPal"
+	}
 	tierState, err := model.ComputePayPalTrustTier(userID, cfg.Environment, clientIP, cfg)
 	if err != nil {
 		return nil, err
@@ -174,7 +181,7 @@ func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cf
 		return &payPalRiskDecision{
 			Allowed:   false,
 			Code:      "user_disabled",
-			Message:   "This account is currently restricted from making PayPal payments.",
+			Message:   fmt.Sprintf("This account is currently restricted from making %s payments.", channelLabel),
 			TierState: tierState,
 		}, nil
 	}
@@ -184,7 +191,7 @@ func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cf
 			return &payPalRiskDecision{
 				Allowed:   false,
 				Code:      "prior_dispute_history",
-				Message:   "PayPal payments are disabled on accounts with an open or historical payment dispute.",
+				Message:   fmt.Sprintf("%s payments are disabled on accounts with an open or historical payment dispute.", channelLabel),
 				TierState: tierState,
 			}, nil
 		}
@@ -204,7 +211,7 @@ func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cf
 			return &payPalRiskDecision{
 				Allowed:   false,
 				Code:      "disposable_email_blocked",
-				Message:   "Disposable or temporary email addresses are not permitted for PayPal top-ups. Please use a permanent developer or business email.",
+				Message:   fmt.Sprintf("Disposable or temporary email addresses are not permitted for %s top-ups. Please use a permanent developer or business email.", channelLabel),
 				TierState: tierState,
 			}, nil
 		}
@@ -215,32 +222,34 @@ func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cf
 			Allowed: false,
 			Code:    "tier_single_limit_exceeded",
 			Message: fmt.Sprintf(
-				"For account security, your current PayPal single top-up limit is $%d USD (24h limit: $%d USD). Higher limits unlock automatically after 7 days of verified usage.",
-				tierState.SingleMaxUSD, tierState.DailyMaxUSD,
+				"For account security, your current %s single top-up limit is $%d USD (24h limit: $%d USD). Higher limits unlock automatically after 7 days of verified usage.",
+				channelLabel, tierState.SingleMaxUSD, tierState.DailyMaxUSD,
 			),
 			TierState: tierState,
 		}, nil
 	}
 
-	if tierState.Settled24hUSD+amountUSD > tierState.DailyMaxUSD {
+	effective24h := tierState.Settled24hUSD + tierState.ActiveOceanpaymentPendingUSD
+	if effective24h+amountUSD > tierState.DailyMaxUSD {
 		return &payPalRiskDecision{
 			Allowed: false,
 			Code:    "tier_daily_limit_exceeded",
 			Message: fmt.Sprintf(
-				"This top-up would exceed your 24-hour PayPal limit of $%d USD (remaining today: $%d USD). Higher limits unlock automatically after 7 days of verified usage.",
-				tierState.DailyMaxUSD, tierState.DailyRemainingUSD,
+				"This top-up would exceed your 24-hour %s limit of $%d USD (remaining today: $%d USD). Higher limits unlock automatically after 7 days of verified usage.",
+				channelLabel, tierState.DailyMaxUSD, tierState.DailyRemainingUSD,
 			),
 			TierState: tierState,
 		}, nil
 	}
 
-	if tierState.Settled7dUSD+amountUSD > tierState.WeeklyMaxUSD {
+	effective7d := tierState.Settled7dUSD + tierState.ActiveOceanpaymentPendingUSD
+	if effective7d+amountUSD > tierState.WeeklyMaxUSD {
 		return &payPalRiskDecision{
 			Allowed: false,
 			Code:    "tier_weekly_limit_exceeded",
 			Message: fmt.Sprintf(
-				"This top-up would exceed your 7-day PayPal limit of $%d USD (remaining this week: $%d USD).",
-				tierState.WeeklyMaxUSD, tierState.WeeklyRemainingUSD,
+				"This top-up would exceed your 7-day %s limit of $%d USD (remaining this week: $%d USD).",
+				channelLabel, tierState.WeeklyMaxUSD, tierState.WeeklyRemainingUSD,
 			),
 			TierState: tierState,
 		}, nil
@@ -251,7 +260,7 @@ func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cf
 			return &payPalRiskDecision{
 				Allowed:   false,
 				Code:      "velocity_user_hourly_limit",
-				Message:   "Too many unfinished PayPal checkout attempts in the last hour. Please complete an existing order or try again later.",
+				Message:   fmt.Sprintf("Too many unfinished %s checkout attempts in the last hour. Please complete an existing order or try again later.", channelLabel),
 				TierState: tierState,
 			}, nil
 		}
@@ -259,7 +268,7 @@ func evaluatePayPalPreOrderRisk(userID int, amountUSD int64, clientIP string, cf
 			return &payPalRiskDecision{
 				Allowed:   false,
 				Code:      "velocity_declined_cooldown",
-				Message:   "PayPal checkout is temporarily paused for 24 hours due to multiple unsuccessful attempts.",
+				Message:   fmt.Sprintf("%s checkout is temporarily paused for 24 hours due to multiple unsuccessful attempts.", channelLabel),
 				TierState: tierState,
 			}, nil
 		}
@@ -314,44 +323,60 @@ func buildPayPalRiskAlertEmail(ev *model.PayPalDisputeEvidence) (subject, htmlBo
 		autoStatus = fmt.Sprintf("%d identifier(s) blacklisted", ev.BlacklistedCount)
 	}
 
-	subject = fmt.Sprintf("[%s PayPal Risk Alert] %s | $%s %s | User #%d", sysName, ev.EventType, amountStr, ev.Currency, ev.UserID)
+	channel := strings.TrimSpace(ev.Channel)
+	if channel == "" {
+		channel = "PayPal"
+	}
+	subject = fmt.Sprintf("[%s %s Risk Alert] %s | $%s %s | User #%d", sysName, channel, ev.EventType, amountStr, ev.Currency, ev.UserID)
 
 	esc := html.EscapeString
+	payerLabel := "PayPal Payer"
+	payerDetail := fmt.Sprintf("Payer ID: <code>%s</code> · Email: <code>%s</code> · Country: <code>%s</code> · Status: <code>%s</code>",
+		esc(ev.PayerID), esc(ev.PayerEmail), esc(ev.PayerCountry), esc(ev.PayerStatus))
+	centerHint := "PayPal Resolution Center"
+	if strings.EqualFold(channel, "Oceanpayment") {
+		payerLabel = "Card / Billing Details"
+		payerDetail = fmt.Sprintf("Card: <code>%s</code> (%s) · Card Country: <code>%s</code> · Billing Email: <code>%s</code> · 3DS/AuthType: <code>%s</code> · Risk: <code>%s</code>",
+			esc(ev.CardNumber), esc(ev.CardType), esc(ev.CardCountry), esc(ev.PayerEmail), esc(ev.PaymentAuthType), esc(ev.PaymentRisk))
+		centerHint = "Oceanpayment Merchant Portal"
+	}
 	htmlBody = fmt.Sprintf(`<!doctype html>
 <html><body style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;background:#0b1020;color:#e5e7eb;padding:24px;">
 <div style="max-width:680px;margin:0 auto;background:#111827;border:1px solid #1f2937;border-radius:12px;padding:24px;">
-  <h2 style="margin:0 0 8px;color:#f87171;">PayPal Automated Risk Alert: %s</h2>
-  <p style="margin:0 0 16px;color:#9ca3af;font-size:14px;">Generated at %s (UTC). Routine blocks do not trigger emails; this alert fires only on disputes, reversals, or settlement exceptions.</p>
+  <h2 style="margin:0 0 8px;color:#f87171;">%s Automated Risk Alert: %s</h2>
+  <p style="margin:0 0 16px;color:#9ca3af;font-size:14px;">Generated at %s (UTC). Routine blocks do not trigger emails; this alert fires only on disputes, reversals, chargebacks, or settlement exceptions.</p>
 
   <div style="background:#1f2937;border-left:4px solid #34d399;padding:12px 14px;border-radius:6px;margin-bottom:18px;">
     <strong style="color:#34d399;">Automated Stop-Loss Status:</strong><br/>
     <span style="font-size:14px;">%s</span>
   </div>
 
-  <h3 style="margin:0 0 8px;font-size:15px;color:#93c5fd;">PayPal Seller Evidence Pack (Copy to PayPal Resolution Center)</h3>
+  <h3 style="margin:0 0 8px;font-size:15px;color:#93c5fd;">Seller Evidence Pack (Copy to %s)</h3>
   <table style="width:100%%;border-collapse:collapse;font-size:13px;">
     <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Event / Reason</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><code>%s</code> — %s</td></tr>
     <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Amount</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><strong>$%s %s</strong></td></tr>
-    <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Trade / Order / Capture</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><code>%s</code> / <code>%s</code> / <code>%s</code></td></tr>
-    <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Dispute ID</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><code>%s</code></td></tr>
+    <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Trade / Order / Payment ID</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><code>%s</code> / <code>%s</code> / <code>%s</code></td></tr>
+    <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Dispute / Push ID</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><code>%s</code></td></tr>
     <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Account</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;">User #%d (<code>%s</code>, <code>%s</code>), Registered: %s</td></tr>
-    <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">PayPal Payer</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;">Payer ID: <code>%s</code> · Email: <code>%s</code> · Country: <code>%s</code> · Status: <code>%s</code></td></tr>
+    <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">%s</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;">%s</td></tr>
     <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Checkout Client IP</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;"><code>%s</code></td></tr>
     <tr><td style="padding:6px 8px;border-bottom:1px solid #1f2937;color:#9ca3af;">Digital Service Delivery Proof</td><td style="padding:6px 8px;border-bottom:1px solid #1f2937;">Completed API Tasks: <strong>%d</strong> · Billing Logs: <strong>%d</strong> · Consumed: <strong>$%.4f</strong> · Remaining: $%.4f</td></tr>
   </table>
-  <p style="margin:16px 0 0;color:#9ca3af;font-size:12px;">If you choose to contest this PayPal dispute, submit the delivery proof above (digital API compute consumed by authenticated account &amp; IP) within PayPal's 10-day response window.</p>
+  <p style="margin:16px 0 0;color:#9ca3af;font-size:12px;">If you choose to contest this dispute/chargeback, submit the delivery proof above (digital API compute consumed by authenticated account &amp; IP) in %s within the response window.</p>
 </div></body></html>`,
-		esc(ev.EventType),
+		esc(channel), esc(ev.EventType),
 		time.Now().UTC().Format(time.RFC3339),
 		esc(autoStatus),
+		esc(centerHint),
 		esc(ev.EventType), esc(ev.DisputeReason),
 		esc(amountStr), esc(ev.Currency),
 		esc(ev.TradeNo), esc(ev.PayPalOrderID), esc(ev.CaptureID),
 		esc(ev.DisputeID),
 		ev.UserID, esc(ev.Username), esc(ev.UserEmail), esc(regTime),
-		esc(ev.PayerID), esc(ev.PayerEmail), esc(ev.PayerCountry), esc(ev.PayerStatus),
+		esc(payerLabel), payerDetail,
 		esc(ev.ClientIP),
 		ev.SuccessTaskCount, ev.ConsumeLogCount, usedUSD, remainUSD,
+		esc(centerHint),
 	)
 	return subject, htmlBody
 }

@@ -366,6 +366,18 @@ export type BillingSettings = {
   PayPalMinTopUp: number
   PayPalBrandName: string
   PayPalReturnUrl: string
+  OceanpaymentEnabled: boolean
+  OceanpaymentSandbox: boolean
+  OceanpaymentAccount: string
+  OceanpaymentTerminal: string
+  OceanpaymentSecureCodeSecret: string
+  OceanpaymentCurrency: string
+  OceanpaymentUnitPrice: number
+  OceanpaymentMinTopUp: number
+  OceanpaymentProductName: string
+  OceanpaymentReturnUrl: string
+  OceanpaymentNoticeUrl: string
+  OceanpaymentEnforceWebhookIP: boolean
   'checkin_setting.enabled': boolean
   'checkin_setting.min_quota': number
   'checkin_setting.max_quota': number

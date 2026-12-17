@@ -123,11 +123,25 @@ export function isPayPalPayment(
   )
 }
 
+/**
+ * Check if payment method is native Oceanpayment Credit Card Hosted Checkout
+ */
+export function isOceanpaymentPayment(
+  paymentType: string | undefined,
+  method?: Pick<PaymentMethod, 'provider'>
+): boolean {
+  return (
+    paymentType === PAYMENT_TYPES.OCEANPAYMENT ||
+    method?.provider === 'oceanpayment'
+  )
+}
+
 export interface PaymentProcessors {
   regular: (topupAmount: number, paymentType: string) => Promise<boolean>
   waffo: (topupAmount: number, payMethodIndex: number) => Promise<boolean>
   waffoPancake: (topupAmount: number) => Promise<boolean>
   paypal?: (topupAmount: number) => Promise<boolean>
+  oceanpayment?: (topupAmount: number) => Promise<boolean>
 }
 
 export async function dispatchSelectedPayment(
@@ -141,6 +155,13 @@ export async function dispatchSelectedPayment(
       return false
     }
     return processors.paypal(topupAmount)
+  }
+
+  if (isOceanpaymentPayment(paymentMethod.type, paymentMethod)) {
+    if (!processors.oceanpayment) {
+      return false
+    }
+    return processors.oceanpayment(topupAmount)
   }
 
   if (isWaffoPayment(paymentMethod.type)) {
@@ -178,6 +199,10 @@ export function getDefaultPaymentType(topupInfo: TopupInfo | null): string {
     return PAYMENT_TYPES.PAYPAL
   }
 
+  if (topupInfo.enable_oceanpayment_topup) {
+    return PAYMENT_TYPES.OCEANPAYMENT
+  }
+
   if (topupInfo.enable_waffo_topup) {
     return PAYMENT_TYPES.WAFFO
   }
@@ -207,6 +232,10 @@ export function getMinTopupAmount(topupInfo: TopupInfo | null): number {
 
   if (topupInfo.enable_paypal_topup) {
     return topupInfo.paypal_min_topup || 25
+  }
+
+  if (topupInfo.enable_oceanpayment_topup) {
+    return topupInfo.oceanpayment_min_topup || 25
   }
 
   if (topupInfo.enable_waffo_topup) {

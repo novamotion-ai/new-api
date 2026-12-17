@@ -58,7 +58,8 @@ function parseJsonArray(data: unknown): unknown[] {
 function parsePaymentMethods(
   data: unknown,
   stripeMinTopup: number,
-  paypalMinTopup?: number
+  paypalMinTopup?: number,
+  oceanpaymentMinTopup?: number
 ): PaymentMethod[] {
   return parseJsonArray(data)
     .filter(
@@ -80,6 +81,11 @@ function parsePaymentMethods(
         normalizedMinTopup <= 0
       ) {
         minTopup = paypalMinTopup || 25
+      } else if (
+        (type === 'oceanpayment' || provider === 'oceanpayment') &&
+        normalizedMinTopup <= 0
+      ) {
+        minTopup = oceanpaymentMinTopup || 25
       }
 
       return {
@@ -197,7 +203,8 @@ export function useTopupInfo() {
         pay_methods: parsePaymentMethods(
           response.data.pay_methods,
           response.data.stripe_min_topup,
-          response.data.paypal_min_topup
+          response.data.paypal_min_topup,
+          response.data.oceanpayment_min_topup
         ),
         amount_options: parseAmountOptions(response.data.amount_options),
         discount: parseDiscountMap(response.data.discount),

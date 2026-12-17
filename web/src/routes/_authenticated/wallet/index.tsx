@@ -30,6 +30,8 @@ const walletSearchSchema = z.object({
   show_history: z.boolean().optional(),
   paypal_return: optionalQueryScalar,
   paypal_cancel: optionalQueryScalar,
+  oceanpayment_return: optionalQueryScalar,
+  status: optionalQueryScalar,
   token: optionalQueryScalar,
   trade_no: optionalQueryScalar,
   PayerID: optionalQueryScalar,
@@ -41,8 +43,15 @@ export const Route = createFileRoute('/_authenticated/wallet/')({
 })
 
 function RouteComponent() {
-  const { show_history, paypal_return, paypal_cancel, token, trade_no } =
-    Route.useSearch()
+  const {
+    show_history,
+    paypal_return,
+    paypal_cancel,
+    oceanpayment_return,
+    status,
+    token,
+    trade_no,
+  } = Route.useSearch()
   return (
     <Wallet
       initialShowHistory={show_history}
@@ -52,6 +61,11 @@ function RouteComponent() {
           : undefined
       }
       paypalCanceled={paypal_cancel === '1' || paypal_cancel === 'true'}
+      oceanpaymentReturn={
+        oceanpayment_return === '1' || oceanpayment_return === 'true'
+          ? { tradeNo: trade_no, status }
+          : undefined
+      }
     />
   )
 }

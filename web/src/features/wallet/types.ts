@@ -69,6 +69,27 @@ export type PayPalOrderStatusResponse = ApiResponse<
     }
   | string
 >
+export type OceanpaymentPaymentResponse = ApiResponse<
+  | {
+      trade_no?: string
+      payment_id?: string
+      pay_url?: string
+      amount_usd?: string
+      currency?: string
+    }
+  | string
+>
+export type OceanpaymentOrderStatusResponse = ApiResponse<
+  | {
+      trade_no?: string
+      payment_id?: string
+      status?: string
+      credited?: boolean
+      amount_usd?: string
+      currency?: string
+    }
+  | string
+>
 export type AffiliateCodeResponse = ApiResponse<string>
 export type AffiliateTransferResponse = ApiResponse
 export type CreemPaymentResponse = ApiResponse<{ checkout_url: string }>
@@ -190,6 +211,14 @@ export interface TopupInfo {
   paypal_max_topup?: number
   /** Settlement currency for PayPal (USD) */
   paypal_currency?: string
+  /** Whether Oceanpayment credit card topup is enabled */
+  enable_oceanpayment_topup?: boolean
+  /** Minimum topup amount for Oceanpayment (USD) */
+  oceanpayment_min_topup?: number
+  /** Maximum topup amount for Oceanpayment (USD) */
+  oceanpayment_max_topup?: number
+  /** Settlement currency for Oceanpayment (USD) */
+  oceanpayment_currency?: string
   /** Whether redemption code usage is enabled */
   enable_redemption?: boolean
   /** Whether compliance confirmation has been completed */
@@ -269,6 +298,36 @@ export interface PayPalCaptureRequest {
 }
 
 /**
+ * Billing fields required by Oceanpayment Hosted Checkout settlement compliance
+ */
+export interface OceanpaymentBillingInfo {
+  firstName: string
+  lastName: string
+  email: string
+  country: string
+  state: string
+}
+
+/**
+ * Oceanpayment hosted checkout order creation request parameters
+ */
+export interface OceanpaymentPaymentRequest {
+  /** Topup face amount in whole USD */
+  amount: number
+  /** Client-generated attempt idempotency key */
+  attempt_key?: string
+  /** Expected total USD cents shown in confirmation modal */
+  expected_cents?: number
+  /** Expected total USD string shown in confirmation modal */
+  expected_amount?: string
+  billing_first_name: string
+  billing_last_name: string
+  billing_email: string
+  billing_country: string
+  billing_state: string
+}
+
+/**
  * Amount calculation request
  */
 export interface AmountRequest {
@@ -292,6 +351,8 @@ export interface UserWalletData {
   id: number
   /** Username */
   username: string
+  /** Optional account email */
+  email?: string
   /** Current quota balance */
   quota: number
   /** Total used quota */

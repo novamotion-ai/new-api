@@ -45,6 +45,7 @@ import {
   getMinTopupAmount,
   getDefaultPaymentType,
   isPayPalPayment,
+  isOceanpaymentPayment,
   calculatePresetPricing,
 } from '../lib'
 import type {
@@ -137,9 +138,12 @@ export function RechargeFormCard({
     topupInfo?.enable_online_topup ||
     topupInfo?.enable_stripe_topup ||
     topupInfo?.enable_paypal_topup ||
+    topupInfo?.enable_oceanpayment_topup ||
     enableWaffoTopup ||
     enableWaffoPancakeTopup
-  const isPayPalDefault = isPayPalPayment(getDefaultPaymentType(topupInfo))
+  const defaultType = getDefaultPaymentType(topupInfo)
+  const isPayPalDefault = isPayPalPayment(defaultType)
+  const isOceanpaymentDefault = isOceanpaymentPayment(defaultType)
   const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
   const hasStandardPaymentMethods =
     Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
@@ -326,7 +330,12 @@ export function RechargeFormCard({
                               paymentAmount,
                               topupInfo?.paypal_currency
                             )
-                          : formatCurrency(paymentAmount)}
+                          : isOceanpaymentDefault
+                            ? formatPayPalUSD(
+                                paymentAmount,
+                                topupInfo?.oceanpayment_currency
+                              )
+                            : formatCurrency(paymentAmount)}
                       </span>
                     )}
                   </div>

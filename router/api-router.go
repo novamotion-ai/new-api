@@ -68,6 +68,9 @@ func SetApiRouter(router *gin.Engine) {
 		// in Pancake's matching webhook slot; handler enforces env match.
 		apiRouter.POST("/waffo-pancake/webhook/:env", anonymousRequestBodyLimit, controller.WaffoPancakeWebhook)
 		apiRouter.POST("/paypal/webhook", anonymousRequestBodyLimit, controller.PayPalWebhook)
+		apiRouter.POST("/oceanpayment/webhook", anonymousRequestBodyLimit, controller.OceanpaymentWebhook)
+		apiRouter.POST("/oceanpayment/return", anonymousRequestBodyLimit, controller.OceanpaymentReturn)
+		apiRouter.GET("/oceanpayment/return", controller.OceanpaymentReturn)
 
 		// Universal secure verification routes
 		apiRouter.GET("/verify/methods", middleware.UserAuth(), middleware.DisableCache(), controller.GetVerificationMethods)
@@ -136,6 +139,9 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/paypal/pay", middleware.CriticalRateLimit(), controller.RequestPayPalPay)
 				selfRoute.POST("/paypal/capture", middleware.CriticalRateLimit(), controller.CapturePayPalPay)
 				selfRoute.GET("/paypal/status/:trade_no", controller.GetPayPalOrderStatus)
+				selfRoute.POST("/oceanpayment/amount", controller.RequestOceanpaymentAmount)
+				selfRoute.POST("/oceanpayment/pay", middleware.CriticalRateLimit(), controller.RequestOceanpaymentPay)
+				selfRoute.GET("/oceanpayment/status/:trade_no", controller.GetOceanpaymentOrderStatus)
 				selfRoute.POST("/aff_transfer", middleware.UserCriticalRateLimit("aff-transfer"), controller.TransferAffQuota)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
 
@@ -237,6 +243,7 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/waffo-pancake/subscription-product", controller.CreateWaffoPancakeSubscriptionProduct)
 			optionRoute.GET("/waffo-pancake/subscription-product-options", controller.ListWaffoPancakeSubscriptionProductOptions)
 			optionRoute.POST("/paypal/save", controller.SavePayPal)
+			optionRoute.POST("/oceanpayment/save", controller.SaveOceanpayment)
 			optionRoute.POST("/paypal/risk/test-alert", controller.TestPayPalRiskAlert)
 			optionRoute.GET("/paypal/risk/blacklist", controller.ListPayPalRiskBlacklist)
 			optionRoute.DELETE("/paypal/risk/blacklist/:id", controller.DeactivatePayPalRiskBlacklist)

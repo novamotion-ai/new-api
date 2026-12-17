@@ -77,9 +77,11 @@ function getEpayMethods(payMethods: PaymentMethod[] = []): PaymentMethod[] {
       m.type !== 'stripe' &&
       m.type !== 'creem' &&
       m.type !== 'paypal' &&
+      m.type !== 'oceanpayment' &&
       m.type !== 'waffo' &&
       m.type !== 'waffo_pancake' &&
-      m.provider !== 'paypal'
+      m.provider !== 'paypal' &&
+      m.provider !== 'oceanpayment'
   )
 }
 

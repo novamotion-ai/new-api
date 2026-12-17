@@ -31,7 +31,7 @@ func GetTopUpInfo(c *gin.Context) {
 	payMethods := make([]map[string]string, 0, len(operation_setting.PayMethods)+4)
 	if complianceConfirmed && isEpayTopUpEnabled() {
 		for _, method := range operation_setting.PayMethods {
-			if method["type"] == model.PaymentMethodPayPal {
+			if method["type"] == model.PaymentMethodPayPal || method["type"] == model.PaymentMethodOceanpayment {
 				continue
 			}
 			copied := make(map[string]string, len(method))
@@ -50,6 +50,19 @@ func GetTopUpInfo(c *gin.Context) {
 			"provider":  model.PaymentProviderPayPal,
 			"color":     "#0070BA",
 			"min_topup": strconv.Itoa(ppCfg.MinTopUp),
+		})
+	}
+
+	// Native Oceanpayment Credit Card Hosted Checkout gateway
+	enableOceanpayment := isOceanpaymentTopUpEnabled()
+	opCfg := setting.GetOceanpaymentConfigSnapshot()
+	if enableOceanpayment {
+		payMethods = append(payMethods, map[string]string{
+			"name":      "Credit Card",
+			"type":      model.PaymentMethodOceanpayment,
+			"provider":  model.PaymentProviderOceanpayment,
+			"color":     "#0EA5E9",
+			"min_topup": strconv.Itoa(opCfg.MinTopUp),
 		})
 	}
 
@@ -125,6 +138,7 @@ func GetTopUpInfo(c *gin.Context) {
 		"enable_waffo_topup":               enableWaffo,
 		"enable_waffo_pancake_topup":       enableWaffoPancake,
 		"enable_paypal_topup":              enablePayPal,
+		"enable_oceanpayment_topup":        enableOceanpayment,
 		"enable_redemption":                complianceConfirmed,
 		"payment_compliance_confirmed":     complianceConfirmed,
 		"payment_compliance_terms_version": operation_setting.CurrentComplianceTermsVersion,
@@ -143,6 +157,9 @@ func GetTopUpInfo(c *gin.Context) {
 		"paypal_min_topup":        ppCfg.MinTopUp,
 		"paypal_max_topup":        setting.PayPalMaxTopUpUSD,
 		"paypal_currency":         ppCfg.Currency,
+		"oceanpayment_min_topup":  opCfg.MinTopUp,
+		"oceanpayment_max_topup":  setting.OceanpaymentMaxTopUpUSD,
+		"oceanpayment_currency":   opCfg.Currency,
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
@@ -636,26 +653,41 @@ type AdminCompleteTopupRequest struct {
 // AdminCompleteTopUp 管理员补单接口
 func AdminCompleteTopUp(c *gin.Context) {
 	var req AdminCompleteTopupRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.TradeNo == "" {
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	tradeNo := strings.TrimSpace(req.TradeNo)
+	if tradeNo == "" {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 
-	// P0-1: PayPal rows must reconcile authoritatively against PayPal rather than blind manual credit.
-	if existingTopUp := model.GetTopUpByTradeNo(req.TradeNo); existingTopUp != nil && existingTopUp.PaymentProvider == model.PaymentProviderPayPal {
-		if err := ReconcilePayPalTopUp(c.Request.Context(), req.TradeNo, c.ClientIP()); err != nil {
-			common.ApiError(c, err)
+	// P0-1: PayPal and Oceanpayment rows must reconcile authoritatively against the gateway rather than blind manual credit.
+	if existingTopUp := model.GetTopUpByTradeNo(tradeNo); existingTopUp != nil {
+		if existingTopUp.PaymentProvider == model.PaymentProviderPayPal {
+			if err := ReconcilePayPalTopUp(c.Request.Context(), tradeNo, c.ClientIP()); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			common.ApiSuccess(c, nil)
 			return
 		}
-		common.ApiSuccess(c, nil)
-		return
+		if existingTopUp.PaymentProvider == model.PaymentProviderOceanpayment {
+			if err := ReconcileOceanpaymentTopUp(c.Request.Context(), tradeNo, c.ClientIP()); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			common.ApiSuccess(c, nil)
+			return
+		}
 	}
 
 	// 订单级互斥，防止并发补单
-	LockOrder(req.TradeNo)
-	defer UnlockOrder(req.TradeNo)
+	LockOrder(tradeNo)
+	defer UnlockOrder(tradeNo)
 
-	if err := model.ManualCompleteTopUp(req.TradeNo, c.ClientIP()); err != nil {
+	if err := model.ManualCompleteTopUp(tradeNo, c.ClientIP()); err != nil {
 		common.ApiError(c, err)
 		return
 	}

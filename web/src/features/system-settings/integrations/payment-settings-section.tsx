@@ -96,6 +96,12 @@ import {
   PayPalSettingsSection,
   type PayPalSettingsValues,
 } from './paypal-settings-section'
+import { saveOceanpaymentConfig } from './oceanpayment-api'
+import {
+  DEFAULT_OCEANPAYMENT_SETTINGS,
+  OceanpaymentSettingsSection,
+  type OceanpaymentSettingsValues,
+} from './oceanpayment-settings-section'
 
 function isHttpOriginUrl(value: string) {
   const trimmed = value.trim()
@@ -207,6 +213,18 @@ const paymentSchema = z.object({
   PayPalMinTopUp: z.coerce.number().min(1),
   PayPalBrandName: z.string(),
   PayPalReturnUrl: z.string(),
+  OceanpaymentEnabled: z.boolean(),
+  OceanpaymentSandbox: z.boolean(),
+  OceanpaymentAccount: z.string(),
+  OceanpaymentTerminal: z.string(),
+  OceanpaymentSecureCodeSecret: z.string(),
+  OceanpaymentCurrency: z.string(),
+  OceanpaymentUnitPrice: z.coerce.number().min(0.01),
+  OceanpaymentMinTopUp: z.coerce.number().min(1),
+  OceanpaymentProductName: z.string(),
+  OceanpaymentReturnUrl: z.string(),
+  OceanpaymentNoticeUrl: z.string(),
+  OceanpaymentEnforceWebhookIP: z.boolean(),
 })
 
 type PaymentFormValues = z.infer<typeof paymentSchema>
@@ -216,6 +234,7 @@ type PaymentBaseFormValues = Omit<
   | keyof WaffoFormFieldValues
   | keyof WaffoPancakeSettingsValues
   | keyof PayPalSettingsValues
+  | keyof OceanpaymentSettingsValues
 >
 
 const CURRENT_COMPLIANCE_TERMS_VERSION = 'v1'
@@ -233,6 +252,7 @@ type PaymentSettingsSectionProps = {
   waffoDefaultValues: WaffoSettingsValues
   waffoPancakeDefaultValues: WaffoPancakeSettingsValues
   paypalDefaultValues?: PayPalSettingsValues
+  oceanpaymentDefaultValues?: OceanpaymentSettingsValues
   waffoPancakeProvisionedStoreID?: string
   waffoPancakeProvisionedProductID?: string
   complianceDefaults: PaymentComplianceDefaults
@@ -252,6 +272,7 @@ export function PaymentSettingsSection({
   waffoDefaultValues,
   waffoPancakeDefaultValues,
   paypalDefaultValues = DEFAULT_PAYPAL_SETTINGS,
+  oceanpaymentDefaultValues = DEFAULT_OCEANPAYMENT_SETTINGS,
   waffoPancakeProvisionedStoreID,
   waffoPancakeProvisionedProductID,
   complianceDefaults,
@@ -265,12 +286,14 @@ export function PaymentSettingsSection({
       ...waffoDefaultValues,
       ...waffoPancakeDefaultValues,
       ...paypalDefaultValues,
+      ...oceanpaymentDefaultValues,
     }),
     [
       defaultValues,
       waffoDefaultValues,
       waffoPancakeDefaultValues,
       paypalDefaultValues,
+      oceanpaymentDefaultValues,
     ]
   )
   const initialRef = React.useRef(initialFormValues)
@@ -458,6 +481,19 @@ export function PaymentSettingsSection({
     [setPaymentValue]
   )
 
+  const setOceanpaymentValue = React.useCallback(
+    <K extends keyof OceanpaymentSettingsValues>(
+      key: K,
+      value: OceanpaymentSettingsValues[K]
+    ) => {
+      setPaymentValue(
+        key as keyof PaymentFormValues,
+        value as PaymentFormValues[keyof PaymentFormValues]
+      )
+    },
+    [setPaymentValue]
+  )
+
   React.useEffect(() => {
     const parsedDefaults = JSON.parse(defaultsSignature) as PaymentFormValues
     initialRef.current = parsedDefaults
@@ -525,6 +561,22 @@ export function PaymentSettingsSection({
       PayPalMinTopUp: Math.floor(values.PayPalMinTopUp),
       PayPalBrandName: values.PayPalBrandName.trim(),
       PayPalReturnUrl: removeTrailingSlash(values.PayPalReturnUrl.trim()),
+      OceanpaymentEnabled: values.OceanpaymentEnabled,
+      OceanpaymentSandbox: values.OceanpaymentSandbox,
+      OceanpaymentAccount: values.OceanpaymentAccount.trim(),
+      OceanpaymentTerminal: values.OceanpaymentTerminal.trim(),
+      OceanpaymentSecureCodeSecret: values.OceanpaymentSecureCodeSecret.trim(),
+      OceanpaymentCurrency: values.OceanpaymentCurrency.trim() || 'USD',
+      OceanpaymentUnitPrice: values.OceanpaymentUnitPrice,
+      OceanpaymentMinTopUp: Math.floor(values.OceanpaymentMinTopUp),
+      OceanpaymentProductName: values.OceanpaymentProductName.trim(),
+      OceanpaymentReturnUrl: removeTrailingSlash(
+        values.OceanpaymentReturnUrl.trim()
+      ),
+      OceanpaymentNoticeUrl: removeTrailingSlash(
+        values.OceanpaymentNoticeUrl.trim()
+      ),
+      OceanpaymentEnforceWebhookIP: values.OceanpaymentEnforceWebhookIP,
     }
 
     const initial = {
@@ -588,6 +640,26 @@ export function PaymentSettingsSection({
       PayPalReturnUrl: removeTrailingSlash(
         initialRef.current.PayPalReturnUrl.trim()
       ),
+      OceanpaymentEnabled: initialRef.current.OceanpaymentEnabled,
+      OceanpaymentSandbox: initialRef.current.OceanpaymentSandbox,
+      OceanpaymentAccount: initialRef.current.OceanpaymentAccount.trim(),
+      OceanpaymentTerminal: initialRef.current.OceanpaymentTerminal.trim(),
+      OceanpaymentSecureCodeSecret:
+        initialRef.current.OceanpaymentSecureCodeSecret.trim(),
+      OceanpaymentCurrency:
+        initialRef.current.OceanpaymentCurrency.trim() || 'USD',
+      OceanpaymentUnitPrice: initialRef.current.OceanpaymentUnitPrice,
+      OceanpaymentMinTopUp: Math.floor(initialRef.current.OceanpaymentMinTopUp),
+      OceanpaymentProductName:
+        initialRef.current.OceanpaymentProductName.trim(),
+      OceanpaymentReturnUrl: removeTrailingSlash(
+        initialRef.current.OceanpaymentReturnUrl.trim()
+      ),
+      OceanpaymentNoticeUrl: removeTrailingSlash(
+        initialRef.current.OceanpaymentNoticeUrl.trim()
+      ),
+      OceanpaymentEnforceWebhookIP:
+        initialRef.current.OceanpaymentEnforceWebhookIP,
     }
 
     const updates: Array<{ key: string; value: string | number | boolean }> = []
@@ -830,10 +902,26 @@ export function PaymentSettingsSection({
       sanitized.PayPalBrandName !== initial.PayPalBrandName ||
       sanitized.PayPalReturnUrl !== initial.PayPalReturnUrl
 
+    const hasOceanpaymentChanges =
+      sanitized.OceanpaymentEnabled !== initial.OceanpaymentEnabled ||
+      sanitized.OceanpaymentSandbox !== initial.OceanpaymentSandbox ||
+      sanitized.OceanpaymentAccount !== initial.OceanpaymentAccount ||
+      sanitized.OceanpaymentTerminal !== initial.OceanpaymentTerminal ||
+      sanitized.OceanpaymentSecureCodeSecret.length > 0 ||
+      sanitized.OceanpaymentCurrency !== initial.OceanpaymentCurrency ||
+      sanitized.OceanpaymentUnitPrice !== initial.OceanpaymentUnitPrice ||
+      sanitized.OceanpaymentMinTopUp !== initial.OceanpaymentMinTopUp ||
+      sanitized.OceanpaymentProductName !== initial.OceanpaymentProductName ||
+      sanitized.OceanpaymentReturnUrl !== initial.OceanpaymentReturnUrl ||
+      sanitized.OceanpaymentNoticeUrl !== initial.OceanpaymentNoticeUrl ||
+      sanitized.OceanpaymentEnforceWebhookIP !==
+        initial.OceanpaymentEnforceWebhookIP
+
     if (
       updates.length === 0 &&
       !hasWaffoPancakeChanges &&
-      !hasPayPalChanges
+      !hasPayPalChanges &&
+      !hasOceanpaymentChanges
     ) {
       toast.info(t('No changes to save'))
       return
@@ -877,6 +965,48 @@ export function PaymentSettingsSection({
         handleServerError(
           error,
           `${t('PayPal save failed')}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        )
+        return
+      }
+    }
+
+    if (hasOceanpaymentChanges) {
+      try {
+        const body = await saveOceanpaymentConfig({
+          enabled: sanitized.OceanpaymentEnabled,
+          sandbox: sanitized.OceanpaymentSandbox,
+          account: sanitized.OceanpaymentAccount,
+          terminal: sanitized.OceanpaymentTerminal,
+          secure_code: sanitized.OceanpaymentSecureCodeSecret,
+          currency: sanitized.OceanpaymentCurrency,
+          unit_price: sanitized.OceanpaymentUnitPrice,
+          min_topup: sanitized.OceanpaymentMinTopUp,
+          product_name: sanitized.OceanpaymentProductName,
+          return_url: sanitized.OceanpaymentReturnUrl,
+          notice_url: sanitized.OceanpaymentNoticeUrl,
+          enforce_webhook_ip: sanitized.OceanpaymentEnforceWebhookIP,
+        })
+        if (body?.message === 'success') {
+          setOceanpaymentValue('OceanpaymentSecureCodeSecret', '')
+          queryClient.invalidateQueries({ queryKey: ['system-options'] })
+          toast.success(t('Oceanpayment settings saved'))
+        } else {
+          const reason =
+            getPaymentErrorTranslation(body) ??
+            (typeof body?.data === 'string' ? body.data : undefined)
+          handleServerError(body, undefined, {
+            title: reason
+              ? `${t('Oceanpayment save failed')}: ${reason}`
+              : t('Oceanpayment save failed'),
+          })
+          return
+        }
+      } catch (error) {
+        handleServerError(
+          error,
+          `${t('Oceanpayment save failed')}: ${
             error instanceof Error ? error.message : String(error)
           }`
         )
@@ -978,6 +1108,22 @@ export function PaymentSettingsSection({
     PayPalBrandName: currentFormValues.PayPalBrandName,
     PayPalReturnUrl: currentFormValues.PayPalReturnUrl,
   }
+  const oceanpaymentValues: OceanpaymentSettingsValues = {
+    OceanpaymentEnabled: currentFormValues.OceanpaymentEnabled,
+    OceanpaymentSandbox: currentFormValues.OceanpaymentSandbox,
+    OceanpaymentAccount: currentFormValues.OceanpaymentAccount,
+    OceanpaymentTerminal: currentFormValues.OceanpaymentTerminal,
+    OceanpaymentSecureCodeSecret:
+      currentFormValues.OceanpaymentSecureCodeSecret,
+    OceanpaymentCurrency: currentFormValues.OceanpaymentCurrency,
+    OceanpaymentUnitPrice: currentFormValues.OceanpaymentUnitPrice,
+    OceanpaymentMinTopUp: currentFormValues.OceanpaymentMinTopUp,
+    OceanpaymentProductName: currentFormValues.OceanpaymentProductName,
+    OceanpaymentReturnUrl: currentFormValues.OceanpaymentReturnUrl,
+    OceanpaymentNoticeUrl: currentFormValues.OceanpaymentNoticeUrl,
+    OceanpaymentEnforceWebhookIP:
+      currentFormValues.OceanpaymentEnforceWebhookIP,
+  }
 
   return (
     <SettingsSection title={t('Payment Gateway')}>
@@ -1060,11 +1206,12 @@ export function PaymentSettingsSection({
           />
           <Tabs defaultValue='general' className='min-w-0'>
             <div className='overflow-x-auto pb-1'>
-              <TabsList className='grid min-w-[50rem] grid-cols-7'>
+              <TabsList className='grid min-w-[58rem] grid-cols-8'>
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
                 <TabsTrigger value='paypal'>PayPal</TabsTrigger>
+                <TabsTrigger value='oceanpayment'>Oceanpayment</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
                 <TabsTrigger value='waffo-pancake'>Waffo Pancake</TabsTrigger>
                 <TabsTrigger value='waffo'>Waffo</TabsTrigger>
@@ -1902,6 +2049,16 @@ export function PaymentSettingsSection({
               <PayPalSettingsSection
                 values={paypalValues}
                 onValueChange={setPayPalValue}
+              />
+            </TabsContent>
+
+            <TabsContent
+              value='oceanpayment'
+              className={paymentTabContentClassName}
+            >
+              <OceanpaymentSettingsSection
+                values={oceanpaymentValues}
+                onValueChange={setOceanpaymentValue}
               />
             </TabsContent>
           </Tabs>

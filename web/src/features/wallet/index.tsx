@@ -44,12 +44,14 @@ import {
   useWaffoPayment,
   useWaffoPancakePayment,
   usePayPalPayment,
+  useOceanpaymentPayment,
 } from './hooks'
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
   dispatchSelectedPayment,
   isPayPalPayment,
+  isOceanpaymentPayment,
 } from './lib'
 import type {
   UserWalletData,
@@ -57,6 +59,7 @@ import type {
   PresetAmount,
   CreemProduct,
   WaffoPayMethod,
+  OceanpaymentBillingInfo,
 } from './types'
 
 interface WalletProps {
@@ -66,6 +69,10 @@ interface WalletProps {
     tradeNo?: string
   }
   paypalCanceled?: boolean
+  oceanpaymentReturn?: {
+    tradeNo?: string
+    status?: string
+  }
 }
 
 export function Wallet(props: WalletProps) {
@@ -88,6 +95,14 @@ export function Wallet(props: WalletProps) {
   const [selectedCreemProduct, setSelectedCreemProduct] =
     useState<CreemProduct | null>(null)
   const [showSubscriptionPanel, setShowSubscriptionPanel] = useState(true)
+  const [oceanpaymentBilling, setOceanpaymentBilling] =
+    useState<OceanpaymentBillingInfo>({
+      firstName: '',
+      lastName: '',
+      email: '',
+      country: 'US',
+      state: '',
+    })
 
   const { status } = useStatus()
   const { currency } = useSystemConfig()
@@ -123,6 +138,12 @@ export function Wallet(props: WalletProps) {
     processPayPalPayment,
     capturePayPalOrder,
   } = usePayPalPayment()
+  const {
+    processing: oceanpaymentProcessing,
+    checking: oceanpaymentChecking,
+    processOceanpaymentPayment,
+    checkOceanpaymentReturn,
+  } = useOceanpaymentPayment()
 
   // Fetch and refresh user data
   const fetchUser = useCallback(async () => {
@@ -130,7 +151,13 @@ export function Wallet(props: WalletProps) {
       setUserLoading(true)
       const response = await getSelf()
       if (response.success && response.data) {
-        setUser(response.data as UserWalletData)
+        const userData = response.data as UserWalletData
+        setUser(userData)
+        if (userData.email) {
+          setOceanpaymentBilling((prev) =>
+            prev.email ? prev : { ...prev, email: userData.email || '' }
+          )
+        }
       }
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -185,6 +212,26 @@ export function Wallet(props: WalletProps) {
     fetchUser,
     t,
   ])
+
+  // Single-flight handler for Oceanpayment hosted checkout return redirect
+  const oceanpaymentHandledKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!props.oceanpaymentReturn) {
+      return
+    }
+    const tradeNo = props.oceanpaymentReturn.tradeNo?.trim() || ''
+    const hintStatus = props.oceanpaymentReturn.status?.trim() || ''
+    const key = `op:${tradeNo}:${hintStatus}`
+    if (!tradeNo || oceanpaymentHandledKeyRef.current === key) {
+      return
+    }
+    oceanpaymentHandledKeyRef.current = key
+    window.history.replaceState({}, '', window.location.pathname)
+    void (async () => {
+      await checkOceanpaymentReturn(tradeNo, hintStatus)
+      await fetchUser()
+    })()
+  }, [props.oceanpaymentReturn, checkOceanpaymentReturn, fetchUser])
 
   // Initialize topup amount when topup info is loaded
   const topupAmountInitializedRef = useRef(false)
@@ -249,6 +296,18 @@ export function Wallet(props: WalletProps) {
         )
         return
       }
+      if (
+        isOceanpaymentPayment(method.type, method) &&
+        topupInfo?.oceanpayment_max_topup &&
+        topupAmount > topupInfo.oceanpayment_max_topup
+      ) {
+        toast.error(
+          t('Maximum card top-up amount is ${{amount}} USD', {
+            amount: topupInfo.oceanpayment_max_topup,
+          })
+        )
+        return
+      }
 
       // Calculate payment amount and show confirmation dialog
       await calculatePaymentAmount(topupAmount, method.type)
@@ -271,6 +330,12 @@ export function Wallet(props: WalletProps) {
         waffo: processWaffoPayment,
         waffoPancake: processWaffoPancakePayment,
         paypal: (amount) => processPayPalPayment(amount, paymentAmount),
+        oceanpayment: (amount) =>
+          processOceanpaymentPayment(
+            amount,
+            oceanpaymentBilling,
+            paymentAmount
+          ),
       }
     )
 
@@ -366,6 +431,15 @@ export function Wallet(props: WalletProps) {
                 </AlertDescription>
               </Alert>
             )}
+            {oceanpaymentChecking && (
+              <Alert>
+                <AlertDescription>
+                  {t(
+                    'Verifying your credit card payment and updating your balance...'
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
             <WalletStatsCard user={user} loading={userLoading} />
 
             <div
@@ -439,11 +513,18 @@ export function Wallet(props: WalletProps) {
         paymentMethod={selectedPaymentMethod}
         calculating={calculating}
         processing={
-          processing || waffoProcessing || pancakeProcessing || paypalProcessing
+          processing ||
+          waffoProcessing ||
+          pancakeProcessing ||
+          paypalProcessing ||
+          oceanpaymentProcessing
         }
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
         paypalCurrency={topupInfo?.paypal_currency}
+        oceanpaymentCurrency={topupInfo?.oceanpayment_currency}
+        oceanpaymentBilling={oceanpaymentBilling}
+        onOceanpaymentBillingChange={setOceanpaymentBilling}
       />
 
       <TransferDialog

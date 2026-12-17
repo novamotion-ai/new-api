@@ -21,11 +21,13 @@ import { describe, expect, test } from 'vitest'
 import { PAYMENT_TYPES } from '../constants'
 import {
   dispatchSelectedPayment,
+  isOceanpaymentPayment,
   isPayPalPayment,
   isStripePayment,
   isWaffoPayment,
   isWaffoPancakePayment,
 } from './payment'
+import { isTrustedOceanpaymentPayUrl } from '../hooks/use-oceanpayment-payment'
 import { isTrustedPayPalApproveUrl } from '../hooks/use-paypal-payment'
 
 describe('payment type classification', () => {
@@ -40,6 +42,44 @@ describe('payment type classification', () => {
       isPayPalPayment('custom', { provider: 'paypal' })
     ).toBe(true)
     expect(isPayPalPayment(PAYMENT_TYPES.STRIPE)).toBe(false)
+    expect(isOceanpaymentPayment(PAYMENT_TYPES.OCEANPAYMENT)).toBe(true)
+    expect(
+      isOceanpaymentPayment('custom', { provider: 'oceanpayment' })
+    ).toBe(true)
+    expect(isOceanpaymentPayment(PAYMENT_TYPES.PAYPAL)).toBe(false)
+  })
+
+  test('validates Oceanpayment hosted checkout redirect URL origins strictly', () => {
+    expect(
+      isTrustedOceanpaymentPayUrl(
+        'https://secure.oceanpayment.com/gateway/service/redirect?pay_id=abc'
+      )
+    ).toBe(true)
+    expect(
+      isTrustedOceanpaymentPayUrl(
+        'https://test-secure.oceanpayment.com:443/gateway/service/redirect?pay_id=abc'
+      )
+    ).toBe(true)
+    expect(
+      isTrustedOceanpaymentPayUrl(
+        'http://test-secure.oceanpayment.com/gateway/service/redirect?pay_id=abc'
+      )
+    ).toBe(false)
+    expect(
+      isTrustedOceanpaymentPayUrl(
+        'https://secure.oceanpayment.com:8443/gateway/service/redirect?pay_id=abc'
+      )
+    ).toBe(false)
+    expect(
+      isTrustedOceanpaymentPayUrl(
+        'https://evil.oceanpayment.com.attacker.test/pay'
+      )
+    ).toBe(false)
+    expect(
+      isTrustedOceanpaymentPayUrl(
+        'https://user:pass@secure.oceanpayment.com/gateway/service/redirect'
+      )
+    ).toBe(false)
   })
 
   test('validates PayPal hosted checkout approve URL origins strictly', () => {
@@ -136,5 +176,39 @@ describe('payment dispatch', () => {
 
     expect(success).toBe(true)
     expect(calls).toEqual(['paypal:50'])
+  })
+
+  test('dispatches Oceanpayment methods exclusively to the Oceanpayment processor', async () => {
+    const calls: string[] = []
+    const success = await dispatchSelectedPayment(
+      {
+        name: 'Credit Card',
+        type: PAYMENT_TYPES.OCEANPAYMENT,
+        provider: 'oceanpayment',
+      },
+      75,
+      null,
+      {
+        regular: async () => {
+          calls.push('regular')
+          return false
+        },
+        waffo: async () => {
+          calls.push('waffo')
+          return false
+        },
+        waffoPancake: async () => {
+          calls.push('pancake')
+          return false
+        },
+        oceanpayment: async (amount) => {
+          calls.push(`oceanpayment:${amount}`)
+          return true
+        },
+      }
+    )
+
+    expect(success).toBe(true)
+    expect(calls).toEqual(['oceanpayment:75'])
   })
 })

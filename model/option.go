@@ -157,6 +157,18 @@ func InitOptionMap() {
 	common.OptionMap["PayPalRiskAutoBanOnDispute"] = strconv.FormatBool(setting.PayPalRiskAutoBanOnDispute)
 	common.OptionMap["PayPalRiskAlertEmail"] = setting.PayPalRiskAlertEmail
 	common.OptionMap["PayPalRiskBlockedCountries"] = setting.PayPalRiskBlockedCountries
+	common.OptionMap["OceanpaymentEnabled"] = strconv.FormatBool(setting.OceanpaymentEnabled)
+	common.OptionMap["OceanpaymentSandbox"] = strconv.FormatBool(setting.OceanpaymentSandbox)
+	common.OptionMap["OceanpaymentAccount"] = setting.OceanpaymentAccount
+	common.OptionMap["OceanpaymentTerminal"] = setting.OceanpaymentTerminal
+	common.OptionMap["OceanpaymentSecureCodeSecret"] = setting.OceanpaymentSecureCodeSecret
+	common.OptionMap["OceanpaymentCurrency"] = setting.OceanpaymentCurrency
+	common.OptionMap["OceanpaymentUnitPrice"] = strconv.FormatFloat(setting.OceanpaymentUnitPrice, 'f', -1, 64)
+	common.OptionMap["OceanpaymentMinTopUp"] = strconv.Itoa(setting.OceanpaymentMinTopUp)
+	common.OptionMap["OceanpaymentProductName"] = setting.OceanpaymentProductName
+	common.OptionMap["OceanpaymentReturnUrl"] = setting.OceanpaymentReturnUrl
+	common.OptionMap["OceanpaymentNoticeUrl"] = setting.OceanpaymentNoticeUrl
+	common.OptionMap["OceanpaymentEnforceWebhookIP"] = strconv.FormatBool(setting.OceanpaymentEnforceWebhookIP)
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
@@ -317,6 +329,9 @@ func validateOptionValue(key string, value string) error {
 	if setting.IsPayPalOptionKey(key) {
 		return setting.ValidatePayPalOption(key, value)
 	}
+	if setting.IsOceanpaymentOptionKey(key) {
+		return setting.ValidateOceanpaymentOption(key, value)
+	}
 	return nil
 }
 
@@ -366,9 +381,14 @@ func UpdateOptionsBulk(values map[string]string) error {
 		}
 	}
 	payPalOverrides := map[string]string{}
+	oceanpaymentOverrides := map[string]string{}
 	for key, value := range values {
 		if setting.IsPayPalOptionKey(key) {
 			payPalOverrides[key] = value
+			continue
+		}
+		if setting.IsOceanpaymentOptionKey(key) {
+			oceanpaymentOverrides[key] = value
 			continue
 		}
 		if err := validateOptionValue(key, value); err != nil {
@@ -377,6 +397,11 @@ func UpdateOptionsBulk(values map[string]string) error {
 	}
 	if len(payPalOverrides) > 0 {
 		if err := setting.ValidatePayPalOptionSet(payPalOverrides); err != nil {
+			return err
+		}
+	}
+	if len(oceanpaymentOverrides) > 0 {
+		if err := setting.ValidateOceanpaymentOptionSet(oceanpaymentOverrides); err != nil {
 			return err
 		}
 	}
@@ -417,7 +442,16 @@ func UpdateOptionsBulk(values map[string]string) error {
 		return err
 	}
 	BumpSyncTopic(SyncTopicOptions)
+	if len(oceanpaymentOverrides) > 0 {
+		setting.ApplyOceanpaymentOptionsBulk(oceanpaymentOverrides)
+	}
 	for k, v := range values {
+		if setting.IsOceanpaymentOptionKey(k) {
+			common.OptionMapRWMutex.Lock()
+			common.OptionMap[k] = v
+			common.OptionMapRWMutex.Unlock()
+			continue
+		}
 		if err := updateOptionMap(k, v); err != nil {
 			return err
 		}
@@ -665,6 +699,12 @@ func updateOptionMap(key string, value string) (err error) {
 		"PayPalRiskMaxPendingPerHour", "PayPalRiskMaxDeclined24h", "PayPalRiskMaxOrdersPerIP10m",
 		"PayPalRiskAutoBanOnDispute", "PayPalRiskAlertEmail", "PayPalRiskBlockedCountries":
 		setting.ApplyPayPalOption(key, value)
+	case "OceanpaymentEnabled", "OceanpaymentSandbox", "OceanpaymentAccount",
+		"OceanpaymentTerminal", "OceanpaymentSecureCodeSecret",
+		"OceanpaymentCurrency", "OceanpaymentUnitPrice", "OceanpaymentMinTopUp",
+		"OceanpaymentProductName", "OceanpaymentReturnUrl", "OceanpaymentNoticeUrl",
+		"OceanpaymentEnforceWebhookIP":
+		setting.ApplyOceanpaymentOption(key, value)
 	case "TopupGroupRatio":
 		err = common.UpdateTopupGroupRatioByJSONString(value)
 	case "GitHubClientId":

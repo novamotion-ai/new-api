@@ -44,6 +44,9 @@ import type {
   PayPalCaptureRequest,
   PayPalCaptureResponse,
   PayPalOrderStatusResponse,
+  OceanpaymentPaymentRequest,
+  OceanpaymentPaymentResponse,
+  OceanpaymentOrderStatusResponse,
 } from './types'
 
 // ============================================================================
@@ -230,6 +233,45 @@ export async function getPayPalOrderStatus(
 ): Promise<PayPalOrderStatusResponse> {
   const res = await api.get(
     `/api/user/paypal/status/${encodeURIComponent(tradeNo)}`,
+    {
+      skipBusinessError: true,
+    } as Record<string, unknown>
+  )
+  return res.data
+}
+
+/**
+ * Calculate payment amount for Oceanpayment credit card payment (USD)
+ */
+export async function calculateOceanpaymentAmount(
+  request: AmountRequest
+): Promise<AmountResponse> {
+  const res = await api.post('/api/user/oceanpayment/amount', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Create an Oceanpayment hosted credit card checkout order
+ */
+export async function requestOceanpaymentPayment(
+  request: OceanpaymentPaymentRequest
+): Promise<OceanpaymentPaymentResponse> {
+  const res = await api.post('/api/user/oceanpayment/pay', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Poll authoritative read-only Oceanpayment order status by trade_no
+ */
+export async function getOceanpaymentOrderStatus(
+  tradeNo: string
+): Promise<OceanpaymentOrderStatusResponse> {
+  const res = await api.get(
+    `/api/user/oceanpayment/status/${encodeURIComponent(tradeNo)}`,
     {
       skipBusinessError: true,
     } as Record<string, unknown>

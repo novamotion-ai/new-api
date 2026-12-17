@@ -29,6 +29,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatLocalCurrencyAmount } from '@/lib/currency'
 
@@ -37,9 +39,35 @@ import {
   formatCurrency,
   formatPayPalUSD,
   getPaymentIcon,
+  isOceanpaymentPayment,
   isPayPalPayment,
 } from '../../lib'
-import type { PaymentMethod } from '../../types'
+import type { OceanpaymentBillingInfo, PaymentMethod } from '../../types'
+
+const COMMON_BILLING_COUNTRIES = [
+  { code: 'US', label: 'US — United States' },
+  { code: 'GB', label: 'GB — United Kingdom' },
+  { code: 'CA', label: 'CA — Canada' },
+  { code: 'AU', label: 'AU — Australia' },
+  { code: 'SG', label: 'SG — Singapore' },
+  { code: 'HK', label: 'HK — Hong Kong' },
+  { code: 'JP', label: 'JP — Japan' },
+  { code: 'KR', label: 'KR — South Korea' },
+  { code: 'DE', label: 'DE — Germany' },
+  { code: 'FR', label: 'FR — France' },
+  { code: 'NL', label: 'NL — Netherlands' },
+  { code: 'CH', label: 'CH — Switzerland' },
+  { code: 'SE', label: 'SE — Sweden' },
+  { code: 'ES', label: 'ES — Spain' },
+  { code: 'IT', label: 'IT — Italy' },
+  { code: 'AE', label: 'AE — United Arab Emirates' },
+  { code: 'IN', label: 'IN — India' },
+  { code: 'BR', label: 'BR — Brazil' },
+  { code: 'MX', label: 'MX — Mexico' },
+  { code: 'TW', label: 'TW — Taiwan' },
+  { code: 'NZ', label: 'NZ — New Zealand' },
+  { code: 'IE', label: 'IE — Ireland' },
+] as const
 
 interface PaymentConfirmDialogProps {
   open: boolean
@@ -53,6 +81,9 @@ interface PaymentConfirmDialogProps {
   discountRate?: number
   usdExchangeRate?: number
   paypalCurrency?: string
+  oceanpaymentCurrency?: string
+  oceanpaymentBilling?: OceanpaymentBillingInfo
+  onOceanpaymentBillingChange?: (next: OceanpaymentBillingInfo) => void
 }
 
 export function PaymentConfirmDialog({
@@ -67,14 +98,43 @@ export function PaymentConfirmDialog({
   discountRate = DEFAULT_DISCOUNT_RATE,
   usdExchangeRate = 1,
   paypalCurrency = 'USD',
+  oceanpaymentCurrency = 'USD',
+  oceanpaymentBilling,
+  onOceanpaymentBillingChange,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
   const isPayPal = isPayPalPayment(paymentMethod?.type, paymentMethod)
-  const formatDisplayPayment = (value: number) =>
-    isPayPal ? formatPayPalUSD(value, paypalCurrency) : formatCurrency(value)
+  const isOceanpayment = isOceanpaymentPayment(
+    paymentMethod?.type,
+    paymentMethod
+  )
+  const formatDisplayPayment = (value: number) => {
+    if (isPayPal) return formatPayPalUSD(value, paypalCurrency)
+    if (isOceanpayment) return formatPayPalUSD(value, oceanpaymentCurrency)
+    return formatCurrency(value)
+  }
   const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
   const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
   const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
+
+  const billing = oceanpaymentBilling ?? {
+    firstName: '',
+    lastName: '',
+    email: '',
+    country: 'US',
+    state: '',
+  }
+  const oceanpaymentBillingValid =
+    !isOceanpayment ||
+    (billing.firstName.trim().length > 0 &&
+      billing.lastName.trim().length > 0 &&
+      billing.email.trim().includes('@') &&
+      /^[A-Za-z]{2}$/.test(billing.country.trim()) &&
+      billing.state.trim().length > 0)
+
+  const updateBilling = (patch: Partial<OceanpaymentBillingInfo>) => {
+    onOceanpaymentBillingChange?.({ ...billing, ...patch })
+  }
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -149,6 +209,98 @@ export function PaymentConfirmDialog({
               </div>
             </div>
           </div>
+
+          {isOceanpayment && (
+            <div className='space-y-3 border-t pt-4'>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Billing details required by the card processor before redirecting to the hosted 3DS checkout page:'
+                )}
+              </p>
+              <div className='grid grid-cols-2 gap-2'>
+                <div className='grid gap-1'>
+                  <Label htmlFor='op-first-name' className='text-xs'>
+                    {t('First Name')}
+                  </Label>
+                  <Input
+                    id='op-first-name'
+                    placeholder='John'
+                    value={billing.firstName}
+                    disabled={processing}
+                    onChange={(e) =>
+                      updateBilling({ firstName: e.target.value })
+                    }
+                  />
+                </div>
+                <div className='grid gap-1'>
+                  <Label htmlFor='op-last-name' className='text-xs'>
+                    {t('Last Name')}
+                  </Label>
+                  <Input
+                    id='op-last-name'
+                    placeholder='Doe'
+                    value={billing.lastName}
+                    disabled={processing}
+                    onChange={(e) =>
+                      updateBilling({ lastName: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              <div className='grid gap-1'>
+                <Label htmlFor='op-email' className='text-xs'>
+                  {t('Billing Email')}
+                </Label>
+                <Input
+                  id='op-email'
+                  type='email'
+                  placeholder='name@company.com'
+                  value={billing.email}
+                  disabled={processing}
+                  onChange={(e) => updateBilling({ email: e.target.value })}
+                />
+              </div>
+              <div className='grid grid-cols-2 gap-2'>
+                <div className='grid gap-1'>
+                  <Label htmlFor='op-country' className='text-xs'>
+                    {t('Country (ISO-2)')}
+                  </Label>
+                  <Input
+                    id='op-country'
+                    list='op-country-codes'
+                    maxLength={2}
+                    placeholder='US'
+                    value={billing.country}
+                    disabled={processing}
+                    onChange={(e) =>
+                      updateBilling({
+                        country: e.target.value.toUpperCase().slice(0, 2),
+                      })
+                    }
+                  />
+                  <datalist id='op-country-codes'>
+                    {COMMON_BILLING_COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </datalist>
+                </div>
+                <div className='grid gap-1'>
+                  <Label htmlFor='op-state' className='text-xs'>
+                    {t('State / Province')}
+                  </Label>
+                  <Input
+                    id='op-state'
+                    placeholder='CA'
+                    value={billing.state}
+                    disabled={processing}
+                    onChange={(e) => updateBilling({ state: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <AlertDialogFooter className='grid grid-cols-2 gap-2 sm:flex'>
@@ -156,8 +308,18 @@ export function PaymentConfirmDialog({
             {t('Cancel')}
           </AlertDialogCancel>
           <AlertDialogAction
-            onClick={onConfirm}
-            disabled={processing || calculating || paymentAmount <= 0}
+            onClick={(e) => {
+              if (isOceanpayment) {
+                e.preventDefault()
+              }
+              onConfirm()
+            }}
+            disabled={
+              processing ||
+              calculating ||
+              paymentAmount <= 0 ||
+              !oceanpaymentBillingValid
+            }
           >
             {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
             {t('Confirm Payment')}

@@ -146,3 +146,19 @@ func isPayPalTopUpEnabled() bool {
 	}
 	return true
 }
+
+func isOceanpaymentWebhookConfigured() bool {
+	cfg := setting.GetOceanpaymentConfigSnapshot()
+	return cfg.Account != "" && cfg.Terminal != "" && cfg.SecureCode != ""
+}
+
+func isOceanpaymentTopUpEnabled() bool {
+	if !isPaymentComplianceConfirmed() {
+		return false
+	}
+	cfg := setting.GetOceanpaymentConfigSnapshot()
+	if !cfg.Enabled {
+		return false
+	}
+	return isOceanpaymentWebhookConfigured()
+}

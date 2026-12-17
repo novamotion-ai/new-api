@@ -194,6 +194,23 @@ const BILLING_SECTIONS = [
           PayPalBrandName: settings.PayPalBrandName ?? '',
           PayPalReturnUrl: settings.PayPalReturnUrl ?? '',
         }}
+        oceanpaymentDefaultValues={{
+          OceanpaymentEnabled: settings.OceanpaymentEnabled ?? false,
+          OceanpaymentSandbox: settings.OceanpaymentSandbox ?? false,
+          OceanpaymentAccount: settings.OceanpaymentAccount ?? '',
+          OceanpaymentTerminal: settings.OceanpaymentTerminal ?? '',
+          OceanpaymentSecureCodeSecret:
+            settings.OceanpaymentSecureCodeSecret ?? '',
+          OceanpaymentCurrency: settings.OceanpaymentCurrency ?? 'USD',
+          OceanpaymentUnitPrice: settings.OceanpaymentUnitPrice ?? 1,
+          OceanpaymentMinTopUp: settings.OceanpaymentMinTopUp ?? 25,
+          OceanpaymentProductName:
+            settings.OceanpaymentProductName ?? 'API Compute Credits',
+          OceanpaymentReturnUrl: settings.OceanpaymentReturnUrl ?? '',
+          OceanpaymentNoticeUrl: settings.OceanpaymentNoticeUrl ?? '',
+          OceanpaymentEnforceWebhookIP:
+            settings.OceanpaymentEnforceWebhookIP ?? false,
+        }}
         waffoPancakeProvisionedStoreID={settings.WaffoPancakeStoreID ?? ''}
         waffoPancakeProvisionedProductID={settings.WaffoPancakeProductID ?? ''}
         complianceDefaults={{

@@ -26,6 +26,7 @@ const (
 	PayPalBlacklistKindPayerEmail = "payer_email"
 	PayPalBlacklistKindUserEmail  = "user_email"
 	PayPalBlacklistKindIP         = "ip"
+	PayPalBlacklistKindCardMask   = "card_mask"
 
 	// Default TTL for auto-blacklisted IP entries (14 days) to avoid permanent collateral damage on dynamic ISP / NAT IPs.
 	PayPalIPBlacklistTTLSeconds = 14 * 24 * 3600
@@ -70,10 +71,11 @@ type PayPalTrustTierSnapshot struct {
 	Settled7dUSD       int64  `json:"settled_7d_usd"`
 	DailyRemainingUSD  int64  `json:"daily_remaining_usd"`
 	WeeklyRemainingUSD int64  `json:"weekly_remaining_usd"`
-	PendingLastHour    int64  `json:"-"`
-	DeclinedLast24h    int64  `json:"-"`
-	PriorDisputes      int64  `json:"-"`
-	IPOrdersLast10m    int64  `json:"-"`
+	PendingLastHour              int64 `json:"-"`
+	DeclinedLast24h              int64 `json:"-"`
+	PriorDisputes                int64 `json:"-"`
+	IPOrdersLast10m              int64 `json:"-"`
+	ActiveOceanpaymentPendingUSD int64 `json:"-"`
 }
 
 // PayPalPreCaptureParams carries authoritative PayPal order metadata for atomic DB pre-capture reservation.
@@ -91,8 +93,10 @@ type PayPalPreCaptureParams struct {
 	Config             setting.PayPalConfigSnapshot
 }
 
-// PayPalDisputeEvidence collects automated seller-defense evidence for dispute/reversal notifications.
+// PayPalDisputeEvidence collects automated seller-defense evidence for dispute/reversal notifications
+// across both PayPal and Oceanpayment channels.
 type PayPalDisputeEvidence struct {
+	Channel          string // defaults to "PayPal" when empty; "Oceanpayment" for card channel
 	EventType        string
 	TradeNo          string
 	PayPalOrderID    string
@@ -109,6 +113,11 @@ type PayPalDisputeEvidence struct {
 	PayerEmail       string
 	PayerCountry     string
 	PayerStatus      string
+	CardNumber       string // masked card number (e.g. 411111***1111)
+	CardType         string
+	CardCountry      string
+	PaymentAuthType  string // Oceanpayment 3DS indicator (0/1/2/3)
+	PaymentRisk      string
 	ClientIP         string
 	UserBanned       bool
 	TokensDisabled   int64
@@ -129,7 +138,7 @@ func normalizeBlacklistValue(kind, val string) string {
 	switch kind {
 	case PayPalBlacklistKindPayerEmail, PayPalBlacklistKindUserEmail, PayPalBlacklistKindIP:
 		return strings.ToLower(v)
-	case PayPalBlacklistKindPayerID:
+	case PayPalBlacklistKindPayerID, PayPalBlacklistKindCardMask:
 		return strings.ToUpper(v)
 	default:
 		return strings.ToLower(v)
@@ -261,6 +270,27 @@ func checkPayPalBlacklistTx(db *gorm.DB, payerID, payerEmail, userEmail string, 
 	return "", "", nil
 }
 
+func checkPayPalBlacklistWithCardTx(db *gorm.DB, payerID, payerEmail, userEmail, cardMask string, ips ...string) (matchedKind, matchedReason string, err error) {
+	if kind, reason, qErr := checkPayPalBlacklistTx(db, payerID, payerEmail, userEmail, ips...); qErr != nil || kind != "" {
+		return kind, reason, qErr
+	}
+	normCard := normalizeBlacklistValue(PayPalBlacklistKindCardMask, cardMask)
+	if normCard == "" {
+		return "", "", nil
+	}
+	now := common.GetTimestamp()
+	var rec PayPalRiskBlacklist
+	qErr := db.Where("kind = ? AND value = ? AND active = ? AND (expires_at = 0 OR expires_at > ?)",
+		PayPalBlacklistKindCardMask, normCard, true, now).First(&rec).Error
+	if qErr == nil {
+		return PayPalBlacklistKindCardMask, rec.Reason, nil
+	}
+	if errors.Is(qErr, gorm.ErrRecordNotFound) {
+		return "", "", nil
+	}
+	return "", "", qErr
+}
+
 // CheckPayPalBlacklist checks payer_id, cross-kind emails, and IPs against active non-expired blacklist rows.
 func CheckPayPalBlacklist(payerID, payerEmail, userEmail string, ips ...string) (matchedKind, matchedReason string, err error) {
 	return checkPayPalBlacklistTx(DB, payerID, payerEmail, userEmail, ips...)
@@ -380,6 +410,88 @@ func computePayPalTrustTierTx(db *gorm.DB, userId int, env, clientIP string, cfg
 		}
 	}
 
+	// Cross-channel aggregation: include Oceanpayment Credit Card orders in the same environment so
+	// shared Tier 0/1/2 spend caps, clean maturity upgrades, prior-dispute blocks, and velocity limits
+	// apply seamlessly across both PayPal and Oceanpayment.
+	var activeOceanpaymentPendingUSD int64
+	if db.Migrator().HasTable(&OceanpaymentOrder{}) {
+		opSpendStatuses := []string{
+			OceanpaymentOrderStatusProcessing,
+			OceanpaymentOrderStatusCredited,
+			OceanpaymentOrderStatusFundedUncredited,
+		}
+		var op24h, op7d, opPendingUSD, opDisputes, opMature7d, opMature30d, opPending1h, opDeclined24h, opIP10m int64
+		if err := db.Model(&OceanpaymentOrder{}).
+			Select("COALESCE(SUM(face_amount_usd), 0)").
+			Where("user_id = ? AND environment = ? AND status IN ? AND create_time >= ?", userId, env, opSpendStatuses, cutoff24h).
+			Scan(&op24h).Error; err != nil {
+			return nil, err
+		}
+		if err := db.Model(&OceanpaymentOrder{}).
+			Select("COALESCE(SUM(face_amount_usd), 0)").
+			Where("user_id = ? AND environment = ? AND status IN ? AND create_time >= ?", userId, env, opSpendStatuses, cutoff7d).
+			Scan(&op7d).Error; err != nil {
+			return nil, err
+		}
+		cutoffPendingRes := now - OceanpaymentPendingReservationSeconds
+		// Count creating, pending, AND recent failed checkouts (since Oceanpayment allows retry/failed->credited supersede)
+		// toward active pending reservation so an attacker cannot fail CVV to clear cap and pay multiple open tabs.
+		if err := db.Model(&OceanpaymentOrder{}).
+			Select("COALESCE(SUM(face_amount_usd), 0)").
+			Where("user_id = ? AND environment = ? AND status IN ? AND create_time >= ?",
+				userId, env, []string{OceanpaymentOrderStatusCreating, OceanpaymentOrderStatusPending, OceanpaymentOrderStatusFailed}, cutoffPendingRes).
+			Scan(&opPendingUSD).Error; err != nil {
+			return nil, err
+		}
+		if err := db.Model(&OceanpaymentOrder{}).
+			Where("user_id = ? AND environment = ? AND dispute_id <> ''", userId, env).
+			Count(&opDisputes).Error; err != nil {
+			return nil, err
+		}
+		if err := db.Model(&OceanpaymentOrder{}).
+			Where("user_id = ? AND environment = ? AND credited = ? AND dispute_id = '' AND refunded_cents = 0 AND create_time <= ?",
+				userId, env, true, cutoff7d).
+			Count(&opMature7d).Error; err != nil {
+			return nil, err
+		}
+		if err := db.Model(&OceanpaymentOrder{}).
+			Select("COALESCE(SUM(face_amount_usd), 0)").
+			Where("user_id = ? AND environment = ? AND credited = ? AND dispute_id = '' AND refunded_cents = 0 AND create_time <= ?",
+				userId, env, true, cutoff30d).
+			Scan(&opMature30d).Error; err != nil {
+			return nil, err
+		}
+		if err := db.Model(&OceanpaymentOrder{}).
+			Where("user_id = ? AND environment = ? AND status IN ? AND create_time >= ?",
+				userId, env, []string{OceanpaymentOrderStatusCreating, OceanpaymentOrderStatusPending}, cutoff1h).
+			Count(&opPending1h).Error; err != nil {
+			return nil, err
+		}
+		if err := db.Model(&OceanpaymentOrder{}).
+			Where("user_id = ? AND environment = ? AND create_time >= ? AND (payment_status = ? OR (status = ? AND risk_reason NOT LIKE ?))",
+				userId, env, cutoff24h, "0", OceanpaymentOrderStatusBlocked, "tier%").
+			Count(&opDeclined24h).Error; err != nil {
+			return nil, err
+		}
+		if normIP != "" {
+			if err := db.Model(&OceanpaymentOrder{}).
+				Where("client_ip = ? AND environment = ? AND create_time >= ?", normIP, env, cutoff10m).
+				Count(&opIP10m).Error; err != nil {
+				return nil, err
+			}
+		}
+
+		settled24h += op24h
+		settled7d += op7d
+		activeOceanpaymentPendingUSD = opPendingUSD
+		priorDisputes += opDisputes
+		mature7dCount += opMature7d
+		mature30dSum += opMature30d
+		pendingLastHour += opPending1h
+		declinedLast24h += opDeclined24h
+		ipOrdersLast10m += opIP10m
+	}
+
 	// Automatic tier promotion (zero manual approval required):
 	//   Tier 2: scale group, admin/root, or >=30d clean history with >= $1000 settled
 	//   Tier 1: >=7d clean settled PayPal order with zero disputes/reversals
@@ -411,11 +523,11 @@ func computePayPalTrustTierTx(db *gorm.DB, userId int, env, clientIP string, cfg
 		weeklyMax = int64(cfg.RiskTier0WeeklyUSD)
 	}
 
-	dailyRem := dailyMax - settled24h
+	dailyRem := dailyMax - (settled24h + activeOceanpaymentPendingUSD)
 	if dailyRem < 0 {
 		dailyRem = 0
 	}
-	weeklyRem := weeklyMax - settled7d
+	weeklyRem := weeklyMax - (settled7d + activeOceanpaymentPendingUSD)
 	if weeklyRem < 0 {
 		weeklyRem = 0
 	}
@@ -435,10 +547,11 @@ func computePayPalTrustTierTx(db *gorm.DB, userId int, env, clientIP string, cfg
 		Settled7dUSD:       settled7d,
 		DailyRemainingUSD:  dailyRem,
 		WeeklyRemainingUSD: weeklyRem,
-		PendingLastHour:    pendingLastHour,
-		DeclinedLast24h:    declinedLast24h,
-		PriorDisputes:      priorDisputes,
-		IPOrdersLast10m:    ipOrdersLast10m,
+		PendingLastHour:              pendingLastHour,
+		DeclinedLast24h:              declinedLast24h,
+		PriorDisputes:                priorDisputes,
+		IPOrdersLast10m:              ipOrdersLast10m,
+		ActiveOceanpaymentPendingUSD: activeOceanpaymentPendingUSD,
 	}, nil
 }
 
@@ -607,14 +720,14 @@ func ReservePayPalPreCapture(p PayPalPreCaptureParams) (blockedReason string, al
 					return block(fmt.Sprintf("payer_multi_account_limit_%d", p.Config.RiskMaxAccountsPerPayer))
 				}
 			}
-			// Re-verify Tier single/24h/7d caps including in-flight 'capturing' reservations
+			// Re-verify Tier single/24h/7d caps including in-flight 'capturing' reservations AND active Oceanpayment pending reservations
 			if order.FaceAmountUSD > tierState.SingleMaxUSD {
 				return block(fmt.Sprintf("tier%d_single_limit_%d", tierState.Tier, tierState.SingleMaxUSD))
 			}
-			if tierState.Settled24hUSD+order.FaceAmountUSD > tierState.DailyMaxUSD {
+			if tierState.Settled24hUSD+tierState.ActiveOceanpaymentPendingUSD+order.FaceAmountUSD > tierState.DailyMaxUSD {
 				return block(fmt.Sprintf("tier%d_daily_limit_%d", tierState.Tier, tierState.DailyMaxUSD))
 			}
-			if tierState.Settled7dUSD+order.FaceAmountUSD > tierState.WeeklyMaxUSD {
+			if tierState.Settled7dUSD+tierState.ActiveOceanpaymentPendingUSD+order.FaceAmountUSD > tierState.WeeklyMaxUSD {
 				return block(fmt.Sprintf("tier%d_weekly_limit_%d", tierState.Tier, tierState.WeeklyMaxUSD))
 			}
 		}
@@ -821,5 +934,198 @@ func BuildPayPalOrderEvidence(tradeNo, eventType, reason string) (*PayPalDispute
 	if order.CaptureId != nil {
 		ev.CaptureID = *order.CaptureId
 	}
+	return ev, nil
+}
+
+// EnforceOceanpaymentDisputeKillSwitch automatically freezes an Oceanpayment account on chargeback/fraud/high-risk,
+// revokes browser sessions, PATs, and API tokens, permanently blacklists user email, billing email, and masked card number
+// (plus 14d TTL for public non-CGNAT IP), and collects seller-defense evidence including 3DS payment_authType.
+func EnforceOceanpaymentDisputeKillSwitch(env, orderNumber, paymentID, pushID, eventType, reason string, autoBan bool) (*PayPalDisputeEvidence, error) {
+	var order OceanpaymentOrder
+	found := false
+
+	if tn := strings.TrimSpace(orderNumber); tn != "" {
+		err := DB.Where("environment = ? AND trade_no = ?", env, tn).First(&order).Error
+		if err == nil {
+			found = true
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+	if !found {
+		if pid := strings.TrimSpace(paymentID); pid != "" {
+			err := DB.Where("environment = ? AND payment_id = ?", env, pid).First(&order).Error
+			if err == nil {
+				found = true
+			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+		}
+	}
+	if !found {
+		return nil, ErrOceanpaymentOrderNotFound
+	}
+
+	var user User
+	if err := DB.Where("id = ?", order.UserId).First(&user).Error; err != nil {
+		return nil, err
+	}
+
+	resolvedPaymentID := strings.TrimSpace(paymentID)
+	if resolvedPaymentID == "" && order.PaymentId != nil {
+		resolvedPaymentID = *order.PaymentId
+	}
+
+	ev := &PayPalDisputeEvidence{
+		Channel:         "Oceanpayment",
+		EventType:       eventType,
+		TradeNo:         order.TradeNo,
+		PayPalOrderID:   order.TradeNo,
+		CaptureID:       resolvedPaymentID,
+		DisputeID:       strings.TrimSpace(pushID),
+		DisputeReason:   reason,
+		AmountCents:     order.QuotedAmountCents,
+		Currency:        order.Currency,
+		UserID:          user.Id,
+		Username:        user.Username,
+		UserEmail:       user.Email,
+		UserCreatedAt:   user.CreatedAt,
+		PayerID:         order.CardNumber,
+		PayerEmail:      order.BillingEmail,
+		PayerCountry:    order.CardCountry,
+		PayerStatus:     "3DS/AuthType=" + order.PaymentAuthType,
+		CardNumber:      order.CardNumber,
+		CardType:        order.CardType,
+		CardCountry:     order.CardCountry,
+		PaymentAuthType: order.PaymentAuthType,
+		PaymentRisk:     order.PaymentRisk,
+		ClientIP:        order.ClientIp,
+		UsedQuota:       user.UsedQuota,
+		RemainQuota:     user.Quota,
+	}
+
+	_ = DB.Model(&Task{}).Where("user_id = ? AND status = ?", user.Id, TaskStatusSuccess).Count(&ev.SuccessTaskCount).Error
+	logDB := LOG_DB
+	if logDB == nil {
+		logDB = DB
+	}
+	_ = logDB.Model(&Log{}).Where("user_id = ? AND type = ?", user.Id, LogTypeConsume).Count(&ev.ConsumeLogCount).Error
+
+	if !autoBan {
+		return ev, nil
+	}
+	if user.Role >= common.RoleAdminUser {
+		return ev, nil
+	}
+
+	blReason := fmt.Sprintf("auto-blacklist on oceanpayment %s (%s)", eventType, reason)
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if _, vErr := IncrementUserAuthVersionWithTx(tx, user.Id); vErr != nil {
+			return vErr
+		}
+		if patCount, pErr := DeleteUserAccessTokensWithTx(tx, user.Id); pErr == nil {
+			ev.PATsRevoked = patCount
+		}
+		if uErr := tx.Model(&User{}).Where("id = ?", user.Id).Update("status", common.UserStatusDisabled).Error; uErr != nil {
+			return uErr
+		}
+		ev.UserBanned = true
+
+		tokRes := tx.Model(&Token{}).
+			Where("user_id = ? AND status = ?", user.Id, common.TokenStatusEnabled).
+			Update("status", common.TokenStatusDisabled)
+		if tokRes.Error != nil {
+			return tokRes.Error
+		}
+		ev.TokensDisabled = tokRes.RowsAffected
+
+		if added, bErr := UpsertPayPalBlacklistEntry(tx, PayPalBlacklistKindUserEmail, user.Email, blReason, order.TradeNo, user.Id, 0); bErr != nil {
+			return bErr
+		} else if added {
+			ev.BlacklistedCount++
+		}
+		if added, bErr := UpsertPayPalBlacklistEntry(tx, PayPalBlacklistKindPayerEmail, order.BillingEmail, blReason, order.TradeNo, user.Id, 0); bErr != nil {
+			return bErr
+		} else if added {
+			ev.BlacklistedCount++
+		}
+		if added, bErr := UpsertPayPalBlacklistEntry(tx, PayPalBlacklistKindCardMask, order.CardNumber, blReason, order.TradeNo, user.Id, 0); bErr != nil {
+			return bErr
+		} else if added {
+			ev.BlacklistedCount++
+		}
+		if isPublicRoutableIP(order.ClientIp) {
+			if added, bErr := UpsertPayPalBlacklistEntry(tx, PayPalBlacklistKindIP, order.ClientIp, blReason, order.TradeNo, user.Id, PayPalIPBlacklistTTLSeconds); bErr != nil {
+				return bErr
+			} else if added {
+				ev.BlacklistedCount++
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return ev, err
+	}
+
+	if ev.UserBanned {
+		if pErr := PublishUserAuthCache(user.Id); pErr != nil {
+			logger.LogWarn(nil, common.LogText("Oceanpayment kill switch PublishUserAuthCache failed user_id=%d err=%v", user.Id, pErr))
+		}
+		if revCount, sErr := RevokeAllUserSessions(user.Id, "oceanpayment_dispute_kill_switch"); sErr != nil {
+			logger.LogWarn(nil, common.LogText("Oceanpayment kill switch RevokeAllUserSessions failed user_id=%d err=%v", user.Id, sErr))
+		} else {
+			ev.SessionsRevoked = revCount
+		}
+		if tErr := InvalidateUserTokensCache(user.Id); tErr != nil {
+			logger.LogWarn(nil, common.LogText("Oceanpayment kill switch InvalidateUserTokensCache failed user_id=%d err=%v", user.Id, tErr))
+		}
+	}
+	return ev, nil
+}
+
+// BuildOceanpaymentOrderEvidence collects audit fields for a non-dispute finance/risk exception alert.
+func BuildOceanpaymentOrderEvidence(tradeNo, eventType, reason string) (*PayPalDisputeEvidence, error) {
+	var order OceanpaymentOrder
+	if err := DB.Where("trade_no = ?", tradeNo).First(&order).Error; err != nil {
+		return nil, err
+	}
+	var user User
+	_ = DB.Where("id = ?", order.UserId).First(&user).Error
+	pid := ""
+	if order.PaymentId != nil {
+		pid = *order.PaymentId
+	}
+	ev := &PayPalDisputeEvidence{
+		Channel:         "Oceanpayment",
+		EventType:       eventType,
+		TradeNo:         order.TradeNo,
+		PayPalOrderID:   order.TradeNo,
+		CaptureID:       pid,
+		DisputeReason:   reason,
+		AmountCents:     order.QuotedAmountCents,
+		Currency:        order.Currency,
+		UserID:          order.UserId,
+		Username:        user.Username,
+		UserEmail:       user.Email,
+		UserCreatedAt:   user.CreatedAt,
+		PayerID:         order.CardNumber,
+		PayerEmail:      order.BillingEmail,
+		PayerCountry:    order.CardCountry,
+		PayerStatus:     "3DS/AuthType=" + order.PaymentAuthType,
+		CardNumber:      order.CardNumber,
+		CardType:        order.CardType,
+		CardCountry:     order.CardCountry,
+		PaymentAuthType: order.PaymentAuthType,
+		PaymentRisk:     order.PaymentRisk,
+		ClientIP:        order.ClientIp,
+		UsedQuota:       user.UsedQuota,
+		RemainQuota:     user.Quota,
+	}
+	_ = DB.Model(&Task{}).Where("user_id = ? AND status = ?", order.UserId, TaskStatusSuccess).Count(&ev.SuccessTaskCount).Error
+	logDB := LOG_DB
+	if logDB == nil {
+		logDB = DB
+	}
+	_ = logDB.Model(&Log{}).Where("user_id = ? AND type = ?", order.UserId, LogTypeConsume).Count(&ev.ConsumeLogCount).Error
 	return ev, nil
 }

@@ -131,6 +131,13 @@ export function getPaymentIcon(
           style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.PAYPAL] }}
         />
       )
+    case PAYMENT_TYPES.OCEANPAYMENT:
+      return (
+        <CreditCard
+          className={className}
+          style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.OCEANPAYMENT] }}
+        />
+      )
     case PAYMENT_TYPES.CREEM:
       return (
         <Landmark
